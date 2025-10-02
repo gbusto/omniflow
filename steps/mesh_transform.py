@@ -117,6 +117,7 @@ class MeshScreenshots(PipelineStep):
         fov = params.get("fov", self.fov)
         size = params.get("size", self.size)
         bg = params.get("bg", self.bg)
+        verbose = params.get("verbose", False)
 
         # Normalize and broadcast views
         if isinstance(elevation, (int, float)):
@@ -147,7 +148,7 @@ class MeshScreenshots(PipelineStep):
             mesh_content = sample.content
             # Provider currently expects a file path; allow passthrough metadata hint later
 
-            images = renderer.render(mesh_content, views, fov, size, bg)
+            images = renderer.render(mesh_content, views, fov, size, bg, verbose=verbose)
 
             for idx, (image_id, image_obj) in enumerate(images):
                 meta = dict(sample.metadata)
