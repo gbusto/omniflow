@@ -3,6 +3,7 @@ import trimesh
 from ..types import Sample, Modality, Arity, Dataset
 from ..step import PipelineStep, StepSignature, StepType
 from ..errors import PipelineConfigError
+from ..provider_registry import provider_registry
 
 class NormalizeMesh(PipelineStep):
     """Centers and scales a 3D mesh to fit within a unit sphere or box."""
@@ -68,3 +69,101 @@ class NormalizeMesh(PipelineStep):
                 content=transformed_mesh,
                 metadata=sample.metadata
             )
+
+class MeshScreenshots(PipelineStep):
+    """Render off-screen screenshots of a 3D mesh using an external provider.
+
+    Input Modality: 3d_mesh
+    Output Modality: 2d_image
+    Arity: one_to_many
+
+    Args:
+        provider (str): Rendering backend. Only "blender" supported for now.
+        elevation (list[float] | float): Degrees; single value broadcast or list.
+        azimuth (list[float] | float): Degrees; single value broadcast or list matching elevation length.
+        fov (float): Camera field of view in degrees.
+        size (int): Output square size in pixels.
+        bg (str | None): Hex color or None to keep alpha.
+    """
+    def __init__(
+        self,
+        provider: str = "blender",
+        elevation = 15.0,
+        azimuth = 0.0,
+        fov: float = 35.0,
+        size: int = 512,
+        bg: str | None = None,
+        name: str = "xform.mesh.screenshots",
+        **common_params
+    ):
+        signature = StepSignature(
+            input_modality=Modality.MESH,
+            output_modality=Modality.IMAGE,
+            arity="one_to_many",
+        )
+        super().__init__(name, StepType.TRANSFORM, signature, **common_params)
+        self.provider = provider
+        self.elevation = elevation
+        self.azimuth = azimuth
+        self.fov = fov
+        self.size = size
+        self.bg = bg
+
+    def _run(self, samples: Iterator[Sample], **params) -> Iterator[Sample]:
+        # Merge instance-level parameters with run-time overrides
+        provider_name = params.get("provider", self.provider)
+        elevation = params.get("elevation", self.elevation)
+        azimuth = params.get("azimuth", self.azimuth)
+        fov = params.get("fov", self.fov)
+        size = params.get("size", self.size)
+        bg = params.get("bg", self.bg)
+
+        # Normalize and broadcast views
+        if isinstance(elevation, (int, float)):
+            elevation = [float(elevation)]
+        else:
+            elevation = [float(e) for e in elevation]
+        if isinstance(azimuth, (int, float)):
+            azimuth = [float(azimuth)]
+        else:
+            azimuth = [float(a) for a in azimuth]
+        if len(elevation) != len(azimuth):
+            if len(elevation) == 1:
+                elevation = elevation * len(azimuth)
+            elif len(azimuth) == 1:
+                azimuth = azimuth * len(elevation)
+            else:
+                raise PipelineConfigError("elevation and azimuth must be the same length or broadcastable")
+        views = list(zip(elevation, azimuth))
+
+        renderer = provider_registry.get(provider_name)
+
+        for sample in samples:
+            if sample.modality != Modality.MESH:
+                raise PipelineConfigError(
+                    f"Expected input modality {Modality.MESH.value}, got {sample.modality.value} for {self.name}"
+                )
+
+            mesh_content = sample.content
+            # Provider currently expects a file path; allow passthrough metadata hint later
+
+            images = renderer.render(mesh_content, views, fov, size, bg)
+
+            for idx, (image_id, image_obj) in enumerate(images):
+                meta = dict(sample.metadata)
+                meta.setdefault("parent", {})["id"] = sample.id
+                meta.setdefault("view", {})["provider"] = provider_name
+                meta["view"].update({
+                    "elevation": views[idx][0],
+                    "azimuth": views[idx][1],
+                    "fov": fov,
+                    "size": size,
+                    "bg": bg,
+                })
+
+                yield Sample(
+                    id=f"{sample.id}_{idx:02d}",
+                    modality=Modality.IMAGE,
+                    content=image_obj,
+                    metadata=meta,
+                )
