@@ -7,6 +7,7 @@ from omniflow.types import Sample, Dataset, Modality
 from omniflow.steps.mesh_transform import MeshScreenshots
 from omniflow.provider_registry import provider_registry
 from omniflow.providers.screenshot import ScreenshotProvider
+from omniflow.errors import PipelineConfigError
 
 
 class _FakeProvider(ScreenshotProvider):
@@ -62,6 +63,44 @@ def test_mesh_screenshots_concurrency(tmp_path):
     out_samples = list(step(ds).samples)
     # 4 meshes × 3 views
     assert len(out_samples) == 12
+
+
+def test_mesh_screenshots_mismatch_raises(tmp_path):
+    _register_fake()
+    samples = [Sample(id="m1", modality=Modality.MESH, content=str(tmp_path / "m1.glb"))]
+    ds = Dataset(samples=iter(samples))
+    # elevation len=2, azimuth len=3 -> mismatch, should raise
+    step = MeshScreenshots(provider="fake", elevation=[15, 30], azimuth=[0, 45, 90], fov=35, size=16, bg=None)
+    with pytest.raises(PipelineConfigError):
+        _ = list(step(ds).samples)
+
+
+def test_mesh_screenshots_verbose_flag(tmp_path):
+    _register_fake()
+    samples = [Sample(id="m1", modality=Modality.MESH, content=str(tmp_path / "m1.glb"))]
+    ds = Dataset(samples=iter(samples))
+    step = MeshScreenshots(provider="fake", elevation=[15], azimuth=[0], fov=35, size=16, bg=None)
+    out = list(step(ds, verbose=True).samples)
+    assert len(out) == 1
+
+
+def test_mesh_screenshots_unknown_provider_raises(tmp_path):
+    samples = [Sample(id="m1", modality=Modality.MESH, content=str(tmp_path / "m1.glb"))]
+    ds = Dataset(samples=iter(samples))
+    step = MeshScreenshots(provider="unknown", elevation=[15], azimuth=[0], fov=35, size=16, bg=None)
+    with pytest.raises(ValueError):
+        _ = list(step(ds).samples)
+
+
+def test_mesh_screenshots_view_metadata_fields(tmp_path):
+    _register_fake()
+    samples = [Sample(id="m1", modality=Modality.MESH, content=str(tmp_path / "m1.glb"))]
+    ds = Dataset(samples=iter(samples))
+    step = MeshScreenshots(provider="fake", elevation=[15], azimuth=[0, 45], fov=35, size=16, bg=None)
+    outs = list(step(ds).samples)
+    for s in outs:
+        v = s.metadata.get("view", {})
+        assert set(["elevation", "azimuth", "fov", "size", "bg", "provider"]).issubset(v.keys())
 
 
 @pytest.mark.skipif(
