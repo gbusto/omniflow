@@ -5,7 +5,7 @@ from ..types import Sample, Modality, Arity, Dataset
 from ..step import PipelineStep, StepSignature, StepType
 from ..errors import PipelineConfigError
 
-class RemoveDegenerateFaces(PipelineStep):
+class MeshCleanRemoveDegenerateFaces(PipelineStep):
     """Removes degenerate (zero-area) faces from a 3D mesh."""
     def __init__(self, name: str = "clean.remove_degenerate_faces", **common_params):
         signature = StepSignature(

@@ -15,7 +15,7 @@ class ImageTransformStep(PipelineStep):
     pass
 
 
-class SetBackground(ImageTransformStep):
+class ImageTransformSetBackground(ImageTransformStep):
     """Composite an RGBA image over a solid color and return RGB.
 
     Input: 2d_image (expects PIL.Image)
@@ -46,7 +46,7 @@ class SetBackground(ImageTransformStep):
             yield Sample(id=sample.id, modality=sample.modality, content=out, metadata=sample.metadata)
 
 
-class SetMode(ImageTransformStep):
+class ImageTransformSetMode(ImageTransformStep):
     """Convert image mode, e.g., to RGB or RGBA.
 
     Input: 2d_image (PIL.Image)

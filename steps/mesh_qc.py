@@ -4,7 +4,7 @@ from ..types import Sample, Modality, Arity, Dataset
 from ..step import PipelineStep, StepSignature, StepType
 from ..errors import PipelineConfigError
 
-class IsWatertight(PipelineStep):
+class MeshQCIsWatertight(PipelineStep):
     """Checks if a 3D mesh is watertight and annotates the sample metadata."""
     def __init__(self, name: str = "qc.mesh.is_watertight", **common_params):
         signature = StepSignature(

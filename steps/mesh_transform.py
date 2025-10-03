@@ -7,7 +7,7 @@ from ..step import PipelineStep, StepSignature, StepType
 from ..errors import PipelineConfigError
 from ..provider_registry import provider_registry
 
-class NormalizeMesh(PipelineStep):
+class MeshTransformNormalizeMesh(PipelineStep):
     """Centers and scales a 3D mesh to fit within a unit sphere or box."""
     def __init__(
         self, 

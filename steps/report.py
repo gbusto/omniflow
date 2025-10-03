@@ -7,7 +7,7 @@ from ..types import Sample, Modality
 from ..step import PipelineStep, StepSignature, StepType
 
 
-class ReportSummary(PipelineStep):
+class PipelineReportSummary(PipelineStep):
     """Aggregate a lightweight summary over the stream and optionally write JSON.
 
     - Counts total samples
