@@ -1,4 +1,6 @@
 from typing import Iterator
+import os
+from concurrent.futures import ThreadPoolExecutor
 import trimesh
 from ..types import Sample, Modality, Arity, Dataset
 from ..step import PipelineStep, StepSignature, StepType
@@ -93,6 +95,7 @@ class MeshScreenshots(PipelineStep):
         fov: float = 35.0,
         size: int = 512,
         bg: str | None = None,
+        concurrency: int | None = None,
         name: str = "xform.mesh.screenshots",
         **common_params
     ):
@@ -108,6 +111,7 @@ class MeshScreenshots(PipelineStep):
         self.fov = fov
         self.size = size
         self.bg = bg
+        self.concurrency = concurrency
 
     def _run(self, samples: Iterator[Sample], **params) -> Iterator[Sample]:
         # Merge instance-level parameters with run-time overrides
@@ -139,32 +143,42 @@ class MeshScreenshots(PipelineStep):
 
         renderer = provider_registry.get(provider_name)
 
-        for sample in samples:
+        # Materialize batch for parallel processing
+        batch = list(samples)
+        for sample in batch:
             if sample.modality != Modality.MESH:
                 raise PipelineConfigError(
                     f"Expected input modality {Modality.MESH.value}, got {sample.modality.value} for {self.name}"
                 )
 
-            mesh_content = sample.content
-            # Provider currently expects a file path; allow passthrough metadata hint later
+        # Determine concurrency
+        effective_concurrency = params.get("concurrency", self.concurrency)
+        if not effective_concurrency or effective_concurrency <= 0:
+            cpu = os.cpu_count() or 2
+            effective_concurrency = min(4, cpu)
 
-            images = renderer.render(mesh_content, views, fov, size, bg, verbose=verbose)
+        def _task(mesh_content):
+            return renderer.render(mesh_content, views, fov, size, bg, verbose=verbose)
 
-            for idx, (image_id, image_obj) in enumerate(images):
-                meta = dict(sample.metadata)
-                meta.setdefault("parent", {})["id"] = sample.id
-                meta.setdefault("view", {})["provider"] = provider_name
-                meta["view"].update({
-                    "elevation": views[idx][0],
-                    "azimuth": views[idx][1],
-                    "fov": fov,
-                    "size": size,
-                    "bg": bg,
-                })
+        with ThreadPoolExecutor(max_workers=effective_concurrency) as pool:
+            futures = [pool.submit(_task, s.content) for s in batch]
+            for sample, fut in zip(batch, futures):
+                images = fut.result()
+                for idx, (image_id, image_obj) in enumerate(images):
+                    meta = dict(sample.metadata)
+                    meta.setdefault("parent", {})["id"] = sample.id
+                    meta.setdefault("view", {})["provider"] = provider_name
+                    meta["view"].update({
+                        "elevation": views[idx][0],
+                        "azimuth": views[idx][1],
+                        "fov": fov,
+                        "size": size,
+                        "bg": bg,
+                    })
 
-                yield Sample(
-                    id=f"{sample.id}_{idx:02d}",
-                    modality=Modality.IMAGE,
-                    content=image_obj,
-                    metadata=meta,
-                )
+                    yield Sample(
+                        id=f"{sample.id}_{idx:02d}",
+                        modality=Modality.IMAGE,
+                        content=image_obj,
+                        metadata=meta,
+                    )
