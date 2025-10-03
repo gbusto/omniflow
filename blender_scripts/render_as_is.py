@@ -16,7 +16,7 @@ def parse_args():
     p.add_argument("--fov", type=float, default=35.0, help="camera FOV degrees")
     p.add_argument("--azimuth-angles", type=float, nargs="+", default=[0])
     p.add_argument("--elevation-angles", type=float, nargs="+", default=[0])
-    p.add_argument("--distance-scale", type=float, default=3.0)
+    p.add_argument("--distance-scale", type=float, default=None, help="override auto fit distance with scale * radius (optional)")
     p.add_argument("--transparent", action="store_true")
     return p.parse_args(argv)
 
@@ -63,14 +63,27 @@ def look_at(obj, target):
     obj.rotation_euler = quat.to_euler()
 
 
-def place_camera(center, radius, az_deg, el_deg, dist_scale, fov_deg):
+def _compute_fit_distance(radius: float, fov_deg: float, res_x: int, res_y: int) -> float:
+    # Treat fov_deg as vertical FOV; compute horizontal half-angle from aspect ratio
+    if radius <= 0:
+        return 1.0
+    fov_rad = radians(fov_deg)
+    half_v = max(1e-6, fov_rad * 0.5)
+    aspect = float(res_x) / float(max(1, res_y))
+    half_h = math.atan(math.tan(half_v) * aspect)
+    # Need to satisfy both vertical and horizontal fits
+    d_v = radius / max(1e-6, math.tan(half_v))
+    d_h = radius / max(1e-6, math.tan(half_h))
+    return max(d_v, d_h) * 1.05  # small margin
+
+
+def place_camera(center, radius, az_deg, el_deg, distance, fov_deg):
     cam = ensure_camera()
     az = radians(az_deg)
     el = radians(el_deg)
-    dist = radius * float(dist_scale) * 1.2
-    x = center.x + dist * math.cos(el) * math.cos(az)
-    y = center.y + dist * math.cos(el) * math.sin(az)
-    z = center.z + dist * math.sin(el)
+    x = center.x + distance * math.cos(el) * math.cos(az)
+    y = center.y + distance * math.cos(el) * math.sin(az)
+    z = center.z + distance * math.sin(el)
     cam.location = Vector((x, y, z))
     look_at(cam, center)
     cam.data.angle = radians(fov_deg)
@@ -162,7 +175,15 @@ def main():
         elevs = [elevs[0]] * len(args.azimuth_angles)
 
     for idx, (az, el) in enumerate(zip(args.azimuth_angles, elevs)):
-        place_camera(center, radius, az, el, args.distance_scale, args.fov)
+        if args.distance_scale is not None:
+            distance = radius * float(args.distance_scale)
+        else:
+            # Compute fit distance from radius and camera FOV/aspect (using resolution)
+            scn = bpy.context.scene
+            auto_fit = _compute_fit_distance(radius, args.fov, scn.render.resolution_x, scn.render.resolution_y)
+            # Conservative default: enlarge a bit and ensure a lower bound tied to radius
+            distance = max(auto_fit * 1.25, radius * 3.0)
+        place_camera(center, radius, az, el, distance, args.fov)
         suffix = f"a{int(az):03d}_e{int(el):+03d}"
         out_path = os.path.join(args.output, f"render_{suffix}.png")
         render_png(out_path)
