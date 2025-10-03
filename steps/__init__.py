@@ -1,5 +1,5 @@
-from .mesh_clean import MeshCleanRemoveDegenerateFaces
-from .mesh_qc import MeshQCIsWatertight
+from .mesh_clean import MeshCleanRemoveDegenerateFaces, MeshCleanFixNormals, MeshCleanRemoveDuplicateVertices, MeshCleanRemoveDuplicateFaces
+from .mesh_qc import MeshQCIsWatertight, MeshQCTriangleCount, MeshQCBoundingBox
 from .mesh_transform import MeshTransformNormalizeMesh, MeshScreenshots
 from .image_transform import ImageTransformStep, ImageTransformSetBackground, ImageTransformSetMode
 from .image_qc import ImageQCCroppedAtEdges

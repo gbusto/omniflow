@@ -4,8 +4,8 @@ import trimesh
 from omniflow.types import Modality, Sample, Dataset
 from omniflow.errors import PipelineConfigError
 from omniflow.steps.mesh_transform import MeshTransformNormalizeMesh, MeshScreenshots
-from omniflow.steps.mesh_qc import MeshQCIsWatertight
-from omniflow.steps.mesh_clean import MeshCleanRemoveDegenerateFaces
+from omniflow.steps.mesh_qc import MeshQCIsWatertight, MeshQCTriangleCount, MeshQCBoundingBox
+from omniflow.steps.mesh_clean import MeshCleanRemoveDegenerateFaces, MeshCleanFixNormals, MeshCleanRemoveDuplicateVertices, MeshCleanRemoveDuplicateFaces
 
 
 def test_mesh_steps_raise_on_wrong_modality():
@@ -16,6 +16,16 @@ def test_mesh_steps_raise_on_wrong_modality():
         _ = list(MeshQCIsWatertight()(Dataset(samples=iter([wrong]))).samples)
     with pytest.raises(PipelineConfigError):
         _ = list(MeshCleanRemoveDegenerateFaces()(Dataset(samples=iter([wrong]))).samples)
+    with pytest.raises(PipelineConfigError):
+        _ = list(MeshQCTriangleCount()(Dataset(samples=iter([wrong]))).samples)
+    with pytest.raises(PipelineConfigError):
+        _ = list(MeshQCBoundingBox()(Dataset(samples=iter([wrong]))).samples)
+    with pytest.raises(PipelineConfigError):
+        _ = list(MeshCleanFixNormals()(Dataset(samples=iter([wrong]))).samples)
+    with pytest.raises(PipelineConfigError):
+        _ = list(MeshCleanRemoveDuplicateVertices()(Dataset(samples=iter([wrong]))).samples)
+    with pytest.raises(PipelineConfigError):
+        _ = list(MeshCleanRemoveDuplicateFaces()(Dataset(samples=iter([wrong]))).samples)
 
 
 def test_mesh_steps_raise_on_wrong_content():
@@ -26,5 +36,15 @@ def test_mesh_steps_raise_on_wrong_content():
         _ = list(MeshQCIsWatertight()(Dataset(samples=iter([bad]))).samples)
     with pytest.raises(PipelineConfigError):
         _ = list(MeshCleanRemoveDegenerateFaces()(Dataset(samples=iter([bad]))).samples)
+    with pytest.raises(PipelineConfigError):
+        _ = list(MeshQCTriangleCount()(Dataset(samples=iter([bad]))).samples)
+    with pytest.raises(PipelineConfigError):
+        _ = list(MeshQCBoundingBox()(Dataset(samples=iter([bad]))).samples)
+    with pytest.raises(PipelineConfigError):
+        _ = list(MeshCleanFixNormals()(Dataset(samples=iter([bad]))).samples)
+    with pytest.raises(PipelineConfigError):
+        _ = list(MeshCleanRemoveDuplicateVertices()(Dataset(samples=iter([bad]))).samples)
+    with pytest.raises(PipelineConfigError):
+        _ = list(MeshCleanRemoveDuplicateFaces()(Dataset(samples=iter([bad]))).samples)
 
 
