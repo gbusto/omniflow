@@ -1,7 +1,7 @@
 import pytest
 import trimesh
 from omniflow.types import Modality, Sample, Dataset
-from omniflow.steps.mesh_qc import IsWatertight
+from omniflow.steps.mesh_qc import MeshQCIsWatertight
 
 # --- Test Cases for IsWatertight ---
 
@@ -13,7 +13,7 @@ def test_is_watertight(sample_from_mesh: Sample):
 
     dataset = Dataset(samples=iter([sample]))
 
-    step = IsWatertight()
+    step = MeshQCIsWatertight()
     processed_dataset = step(dataset)
     processed_sample = next(processed_dataset.samples)
 

@@ -7,14 +7,14 @@ from omniflow.step import PipelineStep, StepSignature, StepType
 from omniflow.errors import PipelineConfigError
 
 # Import the implemented steps
-from omniflow.steps.mesh_clean import RemoveDegenerateFaces
+from omniflow.steps.mesh_clean import MeshCleanRemoveDegenerateFaces
 
 # --- Test Cases for PipelineStep Base Class Functionality ---
 
 def test_pipeline_step_init():
     """Test initialization of a generic PipelineStep."""
     sig = StepSignature(Modality.MESH, Modality.MESH, "one_to_one")
-    step = RemoveDegenerateFaces(name="test.step", test_param="value")
+    step = MeshCleanRemoveDegenerateFaces(name="test.step", test_param="value")
     assert step.name == "test.step"
     assert step.type == StepType.CLEAN
     assert step.signature == sig
@@ -39,7 +39,7 @@ def test_pipeline_step_modality_mismatch_raises(basic_sphere_mesh: trimesh.Trime
 
 def test_pipeline_step_provenance_added(dataset_from_sample: Dataset):
     """Test that provenance information is added to metadata."""
-    step = RemoveDegenerateFaces(test_param=123)
+    step = MeshCleanRemoveDegenerateFaces(test_param=123)
     processed_dataset = step(dataset_from_sample, runtime_param="abc")
     processed_sample = next(processed_dataset.samples)
 
@@ -61,7 +61,7 @@ def test_remove_degenerate_faces(sample_from_mesh: Sample):
 
     dataset = Dataset(samples=iter([sample]))
 
-    step = RemoveDegenerateFaces()
+    step = MeshCleanRemoveDegenerateFaces()
     processed_dataset = step(dataset)
     processed_sample = next(processed_dataset.samples)
 

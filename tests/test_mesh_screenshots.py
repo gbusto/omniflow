@@ -1,0 +1,82 @@
+import os
+import pytest
+
+from PIL import Image
+
+from omniflow.types import Sample, Dataset, Modality
+from omniflow.steps.mesh_transform import MeshScreenshots
+from omniflow.provider_registry import provider_registry
+from omniflow.providers.screenshot import ScreenshotProvider
+
+
+class _FakeProvider(ScreenshotProvider):
+    name = "fake"
+
+    def render(self, mesh, views, fov_degrees, size_px, bg, verbose=False):
+        images = []
+        for i, _ in enumerate(views):
+            img = Image.new("RGB", (size_px, size_px), (123, 123, 123))
+            images.append((f"view{i}", img))
+        return images
+
+
+def _register_fake():
+    try:
+        provider_registry.register(_FakeProvider())
+    except ValueError:
+        # already registered
+        pass
+
+
+def test_mesh_screenshots_basic_and_broadcast(tmp_path):
+    _register_fake()
+
+    samples = [
+        Sample(id="m1", modality=Modality.MESH, content=str(tmp_path / "m1.glb")),
+        Sample(id="m2", modality=Modality.MESH, content=str(tmp_path / "m2.glb")),
+    ]
+    ds = Dataset(samples=iter(samples))
+
+    # elevation single value, azimuth multiple → broadcast
+    step = MeshScreenshots(provider="fake", elevation=15, azimuth=[0, 45], fov=35, size=32, bg=None)
+    out_ds = step(ds)
+    out_samples = list(out_ds.samples)
+
+    # 2 meshes × 2 views = 4 images
+    assert len(out_samples) == 4
+    # IDs are suffixed and metadata view is present
+    for s in out_samples:
+        assert s.modality == Modality.IMAGE
+        assert "view" in s.metadata
+        assert "provider" in s.metadata["view"]
+
+
+def test_mesh_screenshots_concurrency(tmp_path):
+    _register_fake()
+    samples = [
+        Sample(id=f"m{i}", modality=Modality.MESH, content=str(tmp_path / f"m{i}.glb"))
+        for i in range(4)
+    ]
+    ds = Dataset(samples=iter(samples))
+    step = MeshScreenshots(provider="fake", elevation=[15], azimuth=[0, 45, 90], fov=35, size=16, bg=None, concurrency=2)
+    out_samples = list(step(ds).samples)
+    # 4 meshes × 3 views
+    assert len(out_samples) == 12
+
+
+@pytest.mark.skipif(
+    os.environ.get("BLENDER_PATH") is None or not os.path.exists("omniflow/tests/assets/sample.glb"),
+    reason="Blender not available or sample GLB missing",
+)
+def test_mesh_screenshots_blender_integration():
+    # Minimal integration: ensure Blender provider returns images for real GLB
+    glb = "omniflow/tests/assets/sample.glb"
+    ds = Dataset(samples=iter([Sample(id="sample", modality=Modality.MESH, content=glb)]))
+    step = MeshScreenshots(provider="blender", elevation=[15], azimuth=[0, 45], fov=35, size=64, bg=None)
+    outs = list(step(ds).samples)
+    assert len(outs) == 2
+    for s in outs:
+        assert s.modality == Modality.IMAGE
+        assert hasattr(s.content, "size")  # PIL.Image
+
+

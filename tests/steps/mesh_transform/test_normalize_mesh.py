@@ -2,7 +2,7 @@ import pytest
 import trimesh
 import numpy as np
 from omniflow.types import Modality, Sample, Dataset
-from omniflow.steps.mesh_transform import NormalizeMesh
+from omniflow.steps.mesh_transform import MeshTransformNormalizeMesh
 
 # --- Test Cases for NormalizeMesh ---
 
@@ -14,7 +14,7 @@ def test_normalize_mesh(sample_from_mesh: Sample):
 
     dataset = Dataset(samples=iter([sample]))
 
-    step = NormalizeMesh(scale_factor=1.0, center_to_origin=True)
+    step = MeshTransformNormalizeMesh(scale_factor=1.0, center_to_origin=True)
     processed_dataset = step(dataset)
     processed_sample = next(processed_dataset.samples)
 
