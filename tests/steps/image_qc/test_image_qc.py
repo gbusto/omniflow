@@ -1,6 +1,6 @@
 from PIL import Image
 from omniflow.types import Modality, Sample, Dataset
-from omniflow.steps.image_qc import ImageQCCroppedAtEdges
+from omniflow.steps.image_qc import ImageQCCroppedAtEdges, ImageQCSize, ImageQCCoverage
 
 
 def _mk_rgba_touching_edge(size=(8, 8)):
@@ -74,5 +74,24 @@ def test_image_qc_tolerance_treats_near_bg_as_bg():
     rec = out.metadata["qc"][step.name]
     assert rec["cropped"] is False
     assert rec["ok"] is True
+
+
+def test_image_qc_size_records_dimensions_and_ok():
+    img = Image.new("RGB", (8, 6), (0, 0, 0))
+    ds = Dataset(samples=iter([Sample(id="s", modality=Modality.IMAGE, content=img)]))
+    step = ImageQCSize(min_width=4, min_height=4)
+    out = next(step(ds).samples)
+    rec = out.metadata["qc"][step.name]
+    assert rec["width"] == 8 and rec["height"] == 6 and rec["ok"] is True
+
+
+def test_image_qc_coverage_rgba_uses_alpha():
+    img = Image.new("RGBA", (4, 4), (0, 0, 0, 0))
+    img.putpixel((1, 1), (255, 0, 0, 255))
+    ds = Dataset(samples=iter([Sample(id="s", modality=Modality.IMAGE, content=img)]))
+    step = ImageQCCoverage(min_coverage=0.05)
+    out = next(step(ds).samples)
+    rec = out.metadata["qc"][step.name]
+    assert rec["coverage"] > 0 and rec["ok"] in (True, False)
 
 

@@ -1,8 +1,9 @@
 from .mesh_clean import MeshCleanRemoveDegenerateFaces, MeshCleanFixNormals, MeshCleanRemoveDuplicateVertices, MeshCleanRemoveDuplicateFaces
 from .mesh_qc import MeshQCIsWatertight, MeshQCTriangleCount, MeshQCBoundingBox
 from .mesh_transform import MeshTransformNormalizeMesh, MeshScreenshots
-from .image_transform import ImageTransformStep, ImageTransformSetBackground, ImageTransformSetMode
-from .image_qc import ImageQCCroppedAtEdges
+from .image_transform import ImageTransformStep, ImageTransformSetBackground, ImageTransformSetMode, ImageTransformResizeTo, ImageTransformCenterCrop
+from .image_qc import ImageQCCroppedAtEdges, ImageQCSize, ImageQCCoverage
+from .image_clean import ImageCleanMinResolution, ImageCleanAspectRatioRange
 from .qc_control import GenericCleanByQC, GenericQCAssert
 from .image_writer import ImageWriterFolder
 from .report import PipelineReportSummary

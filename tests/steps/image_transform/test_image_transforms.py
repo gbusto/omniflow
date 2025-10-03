@@ -5,6 +5,8 @@ from omniflow.types import Modality, Sample, Dataset
 from omniflow.steps.image_transform import (
     ImageTransformSetBackground,
     ImageTransformSetMode,
+    ImageTransformResizeTo,
+    ImageTransformCenterCrop,
 )
 
 
@@ -57,5 +59,29 @@ def test_set_mode_converts_between_common_modes(target_mode):
     img = out[0].content
     assert img.mode == target_mode
     assert img.size == start.size
+
+
+def test_resize_to_square_direct():
+    img = _mk_rgb(size=(8, 12))
+    s = Sample(id="x", modality=Modality.IMAGE, content=img)
+    ds = Dataset(samples=iter([s]))
+    out = list(ImageTransformResizeTo(size=10, keep_aspect=False)(ds).samples)
+    assert out[0].content.size == (10, 10)
+
+
+def test_resize_to_letterbox_keep_aspect():
+    img = _mk_rgb(size=(8, 16))
+    s = Sample(id="x", modality=Modality.IMAGE, content=img)
+    ds = Dataset(samples=iter([s]))
+    out = list(ImageTransformResizeTo(size=(10, 10), keep_aspect=True)(ds).samples)
+    assert out[0].content.size == (10, 10)
+
+
+def test_center_crop_to_square():
+    img = _mk_rgb(size=(12, 8))
+    s = Sample(id="x", modality=Modality.IMAGE, content=img)
+    ds = Dataset(samples=iter([s]))
+    out = list(ImageTransformCenterCrop(size=6)(ds).samples)
+    assert out[0].content.size == (6, 6)
 
 

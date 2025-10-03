@@ -77,3 +77,95 @@ class ImageQCCroppedAtEdges(PipelineStep):
             yield Sample(id=sample.id, modality=sample.modality, content=sample.content, metadata=sample.metadata)
 
 
+
+class ImageQCSize(PipelineStep):
+    """Records width/height and sets ok via optional min/max bounds."""
+    def __init__(self, name: str = "qc.image.size", min_width: int | None = None, min_height: int | None = None, max_width: int | None = None, max_height: int | None = None, **common_params):
+        signature = StepSignature(input_modality=Modality.IMAGE, output_modality=Modality.IMAGE, arity="one_to_one")
+        super().__init__(name, StepType.QC, signature, **common_params)
+        self.min_width = min_width
+        self.min_height = min_height
+        self.max_width = max_width
+        self.max_height = max_height
+
+    def _run(self, samples: Iterator[Sample], **params):
+        if Image is None:
+            raise RuntimeError("Pillow is required for image QC")
+        min_w = params.get("min_width", self.min_width)
+        min_h = params.get("min_height", self.min_height)
+        max_w = params.get("max_width", self.max_width)
+        max_h = params.get("max_height", self.max_height)
+
+        for sample in samples:
+            if sample.modality != Modality.IMAGE:
+                raise ValueError(f"Expected 2d_image, got {sample.modality.value}")
+            img = sample.content
+            if not isinstance(img, Image.Image):
+                raise ValueError(f"Expected PIL.Image, got {type(img)}")
+            w, h = img.size
+            ok = True
+            if min_w is not None and w < min_w:
+                ok = False
+            if min_h is not None and h < min_h:
+                ok = False
+            if max_w is not None and w > max_w:
+                ok = False
+            if max_h is not None and h > max_h:
+                ok = False
+            sample.metadata.setdefault("qc", {})[self.name] = {"ok": ok, "width": w, "height": h}
+            yield Sample(id=sample.id, modality=sample.modality, content=sample.content, metadata=sample.metadata)
+
+
+class ImageQCCoverage(PipelineStep):
+    """Estimates % foreground coverage. RGBA uses alpha; RGB uses bg_color + tolerance.
+
+    Writes qc[<name>] = { ok, coverage, width, height } where coverage in [0,1].
+    Thresholds: min_coverage, max_coverage.
+    """
+    def __init__(self, name: str = "qc.image.coverage", bg_color: tuple[int,int,int] | None = None, min_coverage: float | None = None, max_coverage: float | None = None, **common_params):
+        signature = StepSignature(input_modality=Modality.IMAGE, output_modality=Modality.IMAGE, arity="one_to_one")
+        super().__init__(name, StepType.QC, signature, **common_params)
+        self.bg_color = bg_color
+        self.min_coverage = min_coverage
+        self.max_coverage = max_coverage
+
+    def _run(self, samples: Iterator[Sample], **params):
+        if Image is None:
+            raise RuntimeError("Pillow is required for image QC")
+        bg_color = params.get("bg_color", self.bg_color)
+        min_cov = params.get("min_coverage", self.min_coverage)
+        max_cov = params.get("max_coverage", self.max_coverage)
+        tol = 3
+
+        for sample in samples:
+            if sample.modality != Modality.IMAGE:
+                raise ValueError(f"Expected 2d_image, got {sample.modality.value}")
+            img = sample.content
+            if not isinstance(img, Image.Image):
+                raise ValueError(f"Expected PIL.Image, got {type(img)}")
+            w, h = img.size
+            total = w * h
+            if img.mode == "RGBA" and bg_color is None:
+                alpha = img.split()[3]
+                # Count pixels with alpha > 0 as foreground
+                fg = sum(1 for x in range(w) for y in range(h) if alpha.getpixel((x, y)) > 0)
+            else:
+                bg = bg_color if bg_color is not None else (208, 208, 208)
+                def is_bg(px):
+                    return all(abs(int(px[i]) - bg[i]) <= tol for i in range(3))
+                rgb = img.convert("RGB")
+                fg = sum(1 for x in range(w) for y in range(h) if not is_bg(rgb.getpixel((x, y))))
+            coverage = fg / total if total > 0 else 0.0
+            ok = True
+            if min_cov is not None and coverage < float(min_cov):
+                ok = False
+            if max_cov is not None and coverage > float(max_cov):
+                ok = False
+            sample.metadata.setdefault("qc", {})[self.name] = {
+                "ok": ok,
+                "coverage": coverage,
+                "width": w,
+                "height": h,
+            }
+            yield Sample(id=sample.id, modality=sample.modality, content=sample.content, metadata=sample.metadata)
+
