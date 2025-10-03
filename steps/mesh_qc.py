@@ -7,7 +7,12 @@ from ..step import PipelineStep, StepSignature, StepType
 from ..errors import PipelineConfigError
 
 class MeshQCIsWatertight(PipelineStep):
-    """Checks if a 3D mesh is watertight and annotates the sample metadata."""
+    """Check if a 3D mesh is watertight and annotate sample metadata.
+
+    Input: 3d_mesh (trimesh.Trimesh)
+    Output: 3d_mesh (trimesh.Trimesh)
+    Arity: one_to_one
+    """
     def __init__(self, name: str = "qc.mesh.is_watertight", **common_params):
         signature = StepSignature(
             input_modality=Modality.MESH,
@@ -44,11 +49,15 @@ class MeshQCIsWatertight(PipelineStep):
 
 
 class MeshQCTriangleCount(PipelineStep):
-    """Computes triangle/vertex counts and records them under QC metadata.
+    """Compute triangle/vertex counts and record them under QC metadata.
 
-    Optional thresholds can set an `ok` flag:
-      - min_faces, max_faces
-      - min_vertices, max_vertices
+    Input: 3d_mesh (trimesh.Trimesh)
+    Output: 3d_mesh (trimesh.Trimesh)
+    Arity: one_to_one
+
+    Optional thresholds can set an ``ok`` flag:
+      - ``min_faces``, ``max_faces``
+      - ``min_vertices``, ``max_vertices``
     """
     def __init__(
         self,
@@ -115,11 +124,15 @@ class MeshQCTriangleCount(PipelineStep):
 
 
 class MeshQCBoundingBox(PipelineStep):
-    """Computes AABB metrics: extents (x,y,z), diagonal length, and center.
+    """Compute AABB metrics: extents (x,y,z), diagonal length, and center.
 
-    Optional thresholds can set `ok`:
-      - min_diagonal, max_diagonal (floats)
-      - min_extent, max_extent (per-axis 3-tuple floats)
+    Input: 3d_mesh (trimesh.Trimesh)
+    Output: 3d_mesh (trimesh.Trimesh)
+    Arity: one_to_one
+
+    Optional thresholds can set ``ok``:
+      - ``min_diagonal``, ``max_diagonal`` (floats)
+      - ``min_extent``, ``max_extent`` (per-axis 3-tuple floats)
     """
     def __init__(
         self,

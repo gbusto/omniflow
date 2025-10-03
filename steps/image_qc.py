@@ -79,7 +79,12 @@ class ImageQCCroppedAtEdges(PipelineStep):
 
 
 class ImageQCSize(PipelineStep):
-    """Records width/height and sets ok via optional min/max bounds."""
+    """Record width/height and set ok via optional min/max bounds.
+
+    Input: 2d_image (PIL.Image)
+    Output: 2d_image (PIL.Image)
+    Arity: one_to_one
+    """
     def __init__(self, name: str = "qc.image.size", min_width: int | None = None, min_height: int | None = None, max_width: int | None = None, max_height: int | None = None, **common_params):
         signature = StepSignature(input_modality=Modality.IMAGE, output_modality=Modality.IMAGE, arity="one_to_one")
         super().__init__(name, StepType.QC, signature, **common_params)
@@ -117,10 +122,12 @@ class ImageQCSize(PipelineStep):
 
 
 class ImageQCCoverage(PipelineStep):
-    """Estimates % foreground coverage. RGBA uses alpha; RGB uses bg_color + tolerance.
+    """Estimate percentage of foreground coverage.
 
-    Writes qc[<name>] = { ok, coverage, width, height } where coverage in [0,1].
-    Thresholds: min_coverage, max_coverage.
+    RGBA: uses alpha channel; RGB: uses ``bg_color`` (default near-gray) with small tolerance.
+
+    Writes: ``metadata["qc"][name] = { ok, coverage, width, height }``, where coverage ∈ [0,1].
+    Thresholds: ``min_coverage``, ``max_coverage``.
     """
     def __init__(self, name: str = "qc.image.coverage", bg_color: tuple[int,int,int] | None = None, min_coverage: float | None = None, max_coverage: float | None = None, **common_params):
         signature = StepSignature(input_modality=Modality.IMAGE, output_modality=Modality.IMAGE, arity="one_to_one")

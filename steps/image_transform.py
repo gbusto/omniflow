@@ -73,11 +73,16 @@ class ImageTransformSetMode(ImageTransformStep):
 
 
 class ImageTransformResizeTo(ImageTransformStep):
-    """Resize to target size (square or WxH). Optional keep_aspect with letterbox.
+    """Resize to a target size (square or WxH).
+
+    Input: 2d_image (PIL.Image)
+    Output: 2d_image (PIL.Image)
+    Arity: one_to_one
 
     Args:
-        size: int or (w, h)
-        keep_aspect: if True, letterbox to preserve aspect (pads with bg if RGBA else transparent/black)
+        size: Target size as an integer (square) or tuple ``(width, height)``.
+        keep_aspect: If True, applies letterboxing to preserve aspect ratio.
+          Pads with transparent black for RGBA or black for RGB.
     """
     def __init__(self, size: int | tuple[int, int], keep_aspect: bool = False, name: str = "xform.image.resize_to", **common_params):
         signature = StepSignature(input_modality=Modality.IMAGE, output_modality=Modality.IMAGE, arity="one_to_one")
@@ -118,7 +123,16 @@ class ImageTransformResizeTo(ImageTransformStep):
 
 
 class ImageTransformCenterCrop(ImageTransformStep):
-    """Center crop to target size (square or WxH)."""
+    """Center crop to a target size (square or WxH).
+
+    Input: 2d_image (PIL.Image)
+    Output: 2d_image (PIL.Image)
+    Arity: one_to_one
+
+    Notes:
+        If the input image is smaller than the target in any dimension, the
+        result is padded to the requested size (transparent for RGBA, black for RGB).
+    """
     def __init__(self, size: int | tuple[int, int], name: str = "xform.image.center_crop", **common_params):
         signature = StepSignature(input_modality=Modality.IMAGE, output_modality=Modality.IMAGE, arity="one_to_one")
         super().__init__(name, StepType.TRANSFORM, signature, **common_params)

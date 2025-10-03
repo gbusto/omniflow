@@ -10,9 +10,14 @@ from ..step import PipelineStep, StepSignature, StepType
 
 
 class ImageCleanMinResolution(PipelineStep):
-    """Drops images below min side or area constraints.
+    """Drop images below minimum side or area constraints.
 
-    If an image fails, it is omitted from the stream (no Sample yielded).
+    Input: 2d_image (PIL.Image)
+    Output: 2d_image (PIL.Image)
+    Arity: one_to_one (drops failing samples)
+
+    Behavior:
+        If an image fails, it is omitted from the stream (no Sample yielded).
     """
     def __init__(self, min_width: int | None = None, min_height: int | None = None, min_area: int | None = None, name: str = "clean.image.min_resolution", **common_params):
         signature = StepSignature(input_modality=Modality.IMAGE, output_modality=Modality.IMAGE, arity="one_to_one")
@@ -42,7 +47,12 @@ class ImageCleanMinResolution(PipelineStep):
 
 
 class ImageCleanAspectRatioRange(PipelineStep):
-    """Keeps images whose aspect ratio w/h lies within [min_ratio, max_ratio]."""
+    """Keep images whose aspect ratio ``w/h`` lies within ``[min_ratio, max_ratio]``.
+
+    Input: 2d_image (PIL.Image)
+    Output: 2d_image (PIL.Image)
+    Arity: one_to_one (drops failing samples)
+    """
     def __init__(self, min_ratio: float = 0.5, max_ratio: float = 2.0, name: str = "clean.image.aspect_ratio_range", **common_params):
         signature = StepSignature(input_modality=Modality.IMAGE, output_modality=Modality.IMAGE, arity="one_to_one")
         super().__init__(name, StepType.CLEAN, signature, **common_params)

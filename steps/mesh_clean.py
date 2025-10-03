@@ -6,7 +6,12 @@ from ..step import PipelineStep, StepSignature, StepType
 from ..errors import PipelineConfigError
 
 class MeshCleanRemoveDegenerateFaces(PipelineStep):
-    """Removes degenerate (zero-area) faces from a 3D mesh."""
+    """Remove degenerate (zero-area) faces from a 3D mesh.
+
+    Input: 3d_mesh (trimesh.Trimesh)
+    Output: 3d_mesh (trimesh.Trimesh)
+    Arity: one_to_one
+    """
     def __init__(self, name: str = "clean.remove_degenerate_faces", **common_params):
         signature = StepSignature(
             input_modality=Modality.MESH,
@@ -56,7 +61,12 @@ class MeshCleanRemoveDegenerateFaces(PipelineStep):
 
 
 class MeshCleanFixNormals(PipelineStep):
-    """Recomputes and orients normals outward using trimesh utilities."""
+    """Recompute and orient normals outward using trimesh utilities.
+
+    Input: 3d_mesh (trimesh.Trimesh)
+    Output: 3d_mesh (trimesh.Trimesh)
+    Arity: one_to_one
+    """
     def __init__(self, name: str = "clean.fix_normals", **common_params):
         signature = StepSignature(
             input_modality=Modality.MESH,
@@ -104,7 +114,12 @@ class MeshCleanFixNormals(PipelineStep):
 
 
 class MeshCleanRemoveDuplicateVertices(PipelineStep):
-    """Welds vertices within an epsilon tolerance to remove duplicates."""
+    """Weld vertices within an epsilon tolerance to remove duplicates.
+
+    Input: 3d_mesh (trimesh.Trimesh)
+    Output: 3d_mesh (trimesh.Trimesh)
+    Arity: one_to_one
+    """
     def __init__(self, name: str = "clean.remove_duplicate_vertices", epsilon: float = 1e-6, **common_params):
         signature = StepSignature(
             input_modality=Modality.MESH,
@@ -148,7 +163,7 @@ class MeshCleanRemoveDuplicateVertices(PipelineStep):
 
 
 class MeshCleanRemoveDuplicateFaces(PipelineStep):
-    """Removes duplicate faces by canonical hashing of vertex indices.
+    """Remove duplicate faces by canonical hashing of vertex indices.
 
     Note: Works best after vertex welding. Faces are sorted per-triangle and
     unique'd; degenerate faces are dropped via existing cleaner.
