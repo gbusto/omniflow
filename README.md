@@ -53,7 +53,10 @@ Image
 Image QC
 - `ImageQCCroppedAtEdges` (qc): flags if foreground touches any image border
   - RGBA: uses alpha; RGB: compares to provided BG color with tolerance
-  - Writes `metadata["qc"][name] = {cropped, touching_edges, width, height}`
+  - Writes QC record shape: `metadata["qc"][name] = { ok: bool, cropped: bool, touching_edges: {...}, width, height }`
+
+Writers
+- `ImageWriterFolder` (writer transform): writes 2D images to a folder (filenames default to `{id}.png`).
 
 ## Quickstart (GLBs → screenshots → background → RGB → QC report)
 
@@ -86,6 +89,14 @@ Default: QC steps are read-only and annotate metadata only.
   - Measure: e.g., `ImageQCCroppedAtEdges`
   - Clean (future): e.g., `ImageCleanDropIfCropped`
   - Assert (optional): QC step with `strict=True` to gate curated runs/CI
+
+### Placement patterns and writers
+
+- Flexible order: you can do `measure → clean → assert` or `measure → assert → clean`.
+- Writers: only writer steps persist artifacts; place them where you want outputs.
+  - Common: write after the final assert.
+  - For checkpoints: write after clean, then continue.
+- Assert policies (planned): `fail_on_any` (default), `max_fail_rate`, `on_fail={raise|warn|annotate}`.
 
 ## Naming conventions
 

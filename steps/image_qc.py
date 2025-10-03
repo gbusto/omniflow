@@ -15,7 +15,7 @@ class ImageQCCroppedAtEdges(PipelineStep):
     If RGBA: treat alpha==0 as background. If RGB: treat a provided background color
     as background; by default assumes near-white (can be configured).
 
-    Writes metadata: qc[<name>] = { 'cropped': bool, 'touching_edges': {top,bottom,left,right} }
+    Writes metadata: qc[<name>] = { 'ok': bool, 'cropped': bool, 'touching_edges': {top,bottom,left,right} }
     Does not mutate image content.
     """
 
@@ -67,6 +67,7 @@ class ImageQCCroppedAtEdges(PipelineStep):
 
             cropped = any(touching.values())
             sample.metadata.setdefault("qc", {})[self.name] = {
+                "ok": not cropped,
                 "cropped": cropped,
                 "touching_edges": touching,
                 "width": w,
