@@ -7,6 +7,9 @@ from omniflow.steps.image_transform import (
     ImageTransformSetMode,
     ImageTransformResizeTo,
     ImageTransformCenterCrop,
+    ImageTransformFlipHorizontal,
+    ImageTransformFlipVertical,
+    ImageTransformRotate,
 )
 
 
@@ -83,5 +86,17 @@ def test_center_crop_to_square():
     ds = Dataset(samples=iter([s]))
     out = list(ImageTransformCenterCrop(size=6)(ds).samples)
     assert out[0].content.size == (6, 6)
+
+
+def test_flip_and_rotate_keep_dimensions_for_squares():
+    img = _mk_rgb(size=(8, 8))
+    s = Sample(id="x", modality=Modality.IMAGE, content=img)
+    ds = Dataset(samples=iter([s]))
+    out_h = list(ImageTransformFlipHorizontal()(ds).samples)[0].content
+    out_v = list(ImageTransformFlipVertical()(Dataset(samples=iter([s]))).samples)[0].content
+    out_r = list(ImageTransformRotate(degrees=180)(Dataset(samples=iter([s]))).samples)[0].content
+    assert out_h.size == (8, 8)
+    assert out_v.size == (8, 8)
+    assert out_r.size == (8, 8)
 
 

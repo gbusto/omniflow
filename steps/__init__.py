@@ -1,7 +1,7 @@
 from .mesh_clean import MeshCleanRemoveDegenerateFaces, MeshCleanFixNormals, MeshCleanRemoveDuplicateVertices, MeshCleanRemoveDuplicateFaces
 from .mesh_qc import MeshQCIsWatertight, MeshQCTriangleCount, MeshQCBoundingBox
-from .mesh_transform import MeshTransformNormalizeMesh, MeshScreenshots
-from .image_transform import ImageTransformStep, ImageTransformSetBackground, ImageTransformSetMode, ImageTransformResizeTo, ImageTransformCenterCrop
+from .mesh_transform import MeshTransformNormalizeMesh, MeshScreenshots, MeshTransformRotate, MeshTransformUniformScale
+from .image_transform import ImageTransformStep, ImageTransformSetBackground, ImageTransformSetMode, ImageTransformResizeTo, ImageTransformCenterCrop, ImageTransformFlipHorizontal, ImageTransformFlipVertical, ImageTransformRotate
 from .image_qc import ImageQCCroppedAtEdges, ImageQCSize, ImageQCCoverage
 from .image_clean import ImageCleanMinResolution, ImageCleanAspectRatioRange
 from .qc_control import GenericCleanByQC, GenericQCAssert

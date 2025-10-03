@@ -72,6 +72,74 @@ class MeshTransformNormalizeMesh(PipelineStep):
                 metadata=sample.metadata
             )
 
+
+class MeshTransformRotate(PipelineStep):
+    """Rotate a mesh around an axis by degrees.
+
+    Args:
+        axis: one of "x", "y", "z"
+        degrees: rotation angle in degrees (counter-clockwise, right-hand rule)
+    """
+    def __init__(self, axis: str = "y", degrees: float = 90.0, name: str = "xform.mesh.rotate", **common_params):
+        signature = StepSignature(input_modality=Modality.MESH, output_modality=Modality.MESH, arity="one_to_one")
+        super().__init__(name, StepType.TRANSFORM, signature, **common_params)
+        self.axis = axis
+        self.degrees = float(degrees)
+
+    def _run(self, samples: Iterator[Sample], **params) -> Iterator[Sample]:
+        axis = params.get("axis", self.axis)
+        degrees = float(params.get("degrees", self.degrees))
+        for sample in samples:
+            if sample.modality != Modality.MESH:
+                raise PipelineConfigError(
+                    f"Expected input modality {Modality.MESH.value}, got {sample.modality.value} for {self.name}"
+                )
+            mesh = sample.content
+            if not isinstance(mesh, trimesh.Trimesh):
+                raise PipelineConfigError(
+                    f"Expected content to be trimesh.Trimesh, got {type(mesh)} for {self.name}"
+                )
+            m = mesh.copy()
+            radians = float(degrees) * 3.141592653589793 / 180.0
+            if axis.lower() == "x":
+                mat = trimesh.transformations.rotation_matrix(radians, [1, 0, 0])
+            elif axis.lower() == "y":
+                mat = trimesh.transformations.rotation_matrix(radians, [0, 1, 0])
+            elif axis.lower() == "z":
+                mat = trimesh.transformations.rotation_matrix(radians, [0, 0, 1])
+            else:
+                raise PipelineConfigError("axis must be one of 'x','y','z'")
+            m.apply_transform(mat)
+            yield Sample(id=sample.id, modality=sample.modality, content=m, metadata=sample.metadata)
+
+
+class MeshTransformUniformScale(PipelineStep):
+    """Uniformly scale mesh by a factor.
+
+    Args:
+        factor: scale factor (e.g., 1.2)
+    """
+    def __init__(self, factor: float = 1.0, name: str = "xform.mesh.uniform_scale", **common_params):
+        signature = StepSignature(input_modality=Modality.MESH, output_modality=Modality.MESH, arity="one_to_one")
+        super().__init__(name, StepType.TRANSFORM, signature, **common_params)
+        self.factor = float(factor)
+
+    def _run(self, samples: Iterator[Sample], **params) -> Iterator[Sample]:
+        factor = float(params.get("factor", self.factor))
+        for sample in samples:
+            if sample.modality != Modality.MESH:
+                raise PipelineConfigError(
+                    f"Expected input modality {Modality.MESH.value}, got {sample.modality.value} for {self.name}"
+                )
+            mesh = sample.content
+            if not isinstance(mesh, trimesh.Trimesh):
+                raise PipelineConfigError(
+                    f"Expected content to be trimesh.Trimesh, got {type(mesh)} for {self.name}"
+                )
+            m = mesh.copy()
+            m.apply_scale(factor)
+            yield Sample(id=sample.id, modality=sample.modality, content=m, metadata=sample.metadata)
+
 class MeshScreenshots(PipelineStep):
     """Render off-screen screenshots of a 3D mesh using an external provider.
 

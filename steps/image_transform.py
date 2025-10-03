@@ -167,3 +167,92 @@ class ImageTransformCenterCrop(ImageTransformStep):
                 canvas.paste(out, offset)
                 out = canvas
             yield Sample(id=sample.id, modality=sample.modality, content=out, metadata=sample.metadata)
+
+
+class ImageTransformFlipHorizontal(ImageTransformStep):
+    """Flip image horizontally (left-right).
+
+    Input: 2d_image (PIL.Image)
+    Output: 2d_image (PIL.Image)
+    Arity: one_to_one
+    """
+    def __init__(self, name: str = "xform.image.flip_horizontal", **common_params):
+        signature = StepSignature(input_modality=Modality.IMAGE, output_modality=Modality.IMAGE, arity="one_to_one")
+        super().__init__(name, StepType.TRANSFORM, signature, **common_params)
+
+    def _run(self, samples, **params):
+        if Image is None:
+            raise RuntimeError("Pillow is required for image transforms")
+        for sample in samples:
+            if sample.modality != Modality.IMAGE:
+                raise ValueError(f"Expected 2d_image, got {sample.modality.value}")
+            img = sample.content
+            if not isinstance(img, Image.Image):
+                raise ValueError(f"Expected PIL.Image, got {type(img)}")
+            out = img.transpose(Image.FLIP_LEFT_RIGHT)
+            yield Sample(id=sample.id, modality=sample.modality, content=out, metadata=sample.metadata)
+
+
+class ImageTransformFlipVertical(ImageTransformStep):
+    """Flip image vertically (top-bottom).
+
+    Input: 2d_image (PIL.Image)
+    Output: 2d_image (PIL.Image)
+    Arity: one_to_one
+    """
+    def __init__(self, name: str = "xform.image.flip_vertical", **common_params):
+        signature = StepSignature(input_modality=Modality.IMAGE, output_modality=Modality.IMAGE, arity="one_to_one")
+        super().__init__(name, StepType.TRANSFORM, signature, **common_params)
+
+    def _run(self, samples, **params):
+        if Image is None:
+            raise RuntimeError("Pillow is required for image transforms")
+        for sample in samples:
+            if sample.modality != Modality.IMAGE:
+                raise ValueError(f"Expected 2d_image, got {sample.modality.value}")
+            img = sample.content
+            if not isinstance(img, Image.Image):
+                raise ValueError(f"Expected PIL.Image, got {type(img)}")
+            out = img.transpose(Image.FLIP_TOP_BOTTOM)
+            yield Sample(id=sample.id, modality=sample.modality, content=out, metadata=sample.metadata)
+
+
+class ImageTransformRotate(ImageTransformStep):
+    """Rotate image by a fixed right angle with direction.
+
+    Input: 2d_image (PIL.Image)
+    Output: 2d_image (PIL.Image)
+    Arity: one_to_one
+
+    Args:
+        degrees: One of {90, 180, 270}.
+        clockwise: If True, rotate clockwise; otherwise counter-clockwise.
+
+    Notes:
+        PIL rotates counter-clockwise for positive angles. We use a negative
+        angle to achieve clockwise rotation.
+    """
+    def __init__(self, degrees: int = 90, clockwise: bool = True, name: str = "xform.image.rotate", **common_params):
+        signature = StepSignature(input_modality=Modality.IMAGE, output_modality=Modality.IMAGE, arity="one_to_one")
+        super().__init__(name, StepType.TRANSFORM, signature, **common_params)
+        if degrees not in (90, 180, 270):
+            raise ValueError("degrees must be one of 90, 180, 270")
+        self.degrees = int(degrees)
+        self.clockwise = bool(clockwise)
+
+    def _run(self, samples, **params):
+        if Image is None:
+            raise RuntimeError("Pillow is required for image transforms")
+        degrees = int(params.get("degrees", self.degrees))
+        clockwise = bool(params.get("clockwise", self.clockwise))
+        if degrees not in (90, 180, 270):
+            raise ValueError("degrees must be one of 90, 180, 270")
+        angle = -degrees if clockwise else degrees
+        for sample in samples:
+            if sample.modality != Modality.IMAGE:
+                raise ValueError(f"Expected 2d_image, got {sample.modality.value}")
+            img = sample.content
+            if not isinstance(img, Image.Image):
+                raise ValueError(f"Expected PIL.Image, got {type(img)}")
+            out = img.rotate(angle, expand=True)
+            yield Sample(id=sample.id, modality=sample.modality, content=out, metadata=sample.metadata)
