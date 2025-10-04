@@ -21,6 +21,7 @@ def SourceHF(
     streaming: bool = True,
     limit: Optional[int] = None,
     image_field: str = "image",
+    cache_dir: Optional[str] = None,
 ) -> Dataset:
     """Create a Dataset streaming samples from a Hugging Face dataset.
 
@@ -48,7 +49,7 @@ def SourceHF(
     samples_list: list[Sample] = []
 
     if streaming:
-        ds = load_dataset(dataset, config, split=split, streaming=True)
+        ds = load_dataset(dataset, config, split=split, streaming=True, cache_dir=cache_dir)
         if limit is not None:
             ds = ds.take(limit)
         for i, row in enumerate(ds):
@@ -65,7 +66,10 @@ def SourceHF(
                 break
     else:
         split_expr = f"{split}[:{limit}]" if limit is not None else split
-        ds = load_dataset(dataset, config, split=split_expr)
+        # Non-streaming uses Arrow caching; prefer reusing cached shards if present
+        from datasets import DownloadConfig
+        dlc = DownloadConfig(cache_dir=cache_dir, resume_download=True)
+        ds = load_dataset(dataset, config, split=split_expr, cache_dir=cache_dir, download_config=dlc)
         for i, row in enumerate(ds):
             img = row[image_field]
             samples_list.append(

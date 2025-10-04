@@ -21,6 +21,17 @@ This `omniflow/` folder is the intended public OSS surface. Scripts under `scrip
 
 Each step declares a `StepSignature(input_modality, output_modality, arity)` and is validated during `Pipeline.compile()`.
 
+## Execution model
+
+- Streaming by default: steps consume and yield `Sample` objects lazily.
+- Optional batching (default batch_size=1): `Pipeline.run(batch_size=N)` processes up to N items end-to-end, then releases them before loading the next batch. This bounds memory.
+- Optional parallelism: `Pipeline.run(num_workers=W)` runs up to W batches concurrently end-to-end (threads; portable, good for I/O-bound). In-flight items ≈ `N * W`.
+- Fanout: one-to-many steps expand within the batch. Downstream steps see the expanded items. Keep `views` (or fanout factors) modest or use smaller `batch_size` to bound memory.
+- Representations by modality:
+  - `3d_mesh`: file path (string). Steps/providers open/process/close per sample.
+  - `2d_image`: in-memory `PIL.Image`. Early downscale keeps memory low.
+- Persistence: only writer steps (e.g., `DestinationLocal`) save artifacts. This provides natural progress saving. Stage checkpoints and resumability may be added later.
+
 ## Providers
 
 3D → 2D screenshots use a provider abstraction:
