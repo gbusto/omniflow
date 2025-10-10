@@ -2,9 +2,12 @@
 
 A minimal, composable pipeline for multimodal data prep with single-responsibility steps and predictable chaining.
 
-- Domain-first steps: MeshTransform, MeshClean, MeshQC, ImageTransform, ImageClean, ImageQC
+**Transform raw, unstructured data into training-ready datasets.**
+
+- Domain-first steps: MeshTransform, MeshClean, MeshQC, ImageTransform, ImageClean, ImageQC, ImageLabel
 - Clear I/O contracts via StepSignature: input modality, output modality, arity
 - Pluggable providers (e.g., Blender) behind small interfaces
+- Built-in AI labeling with DSPy for caption/prompt generation
 
 This `omniflow/` folder is the intended public OSS surface. Scripts under `scripts/` are convenience runners for local development.
 
@@ -18,6 +21,7 @@ This `omniflow/` folder is the intended public OSS surface. Scripts under `scrip
   - Transform: mutates content (e.g., render, convert mode)
   - Clean: drops/fixes content based on rules
   - QC: computes metrics/flags, does not mutate content
+  - Label: enriches metadata with captions/tags/labels (content unchanged)
 
 Each step declares a `StepSignature(input_modality, output_modality, arity)` and is validated during `Pipeline.compile()`.
 
@@ -60,16 +64,32 @@ Mesh
 Image
 - `SetBackground` (transform): composites RGBA over a solid color to RGB
 - `SetMode` (transform): converts image mode (e.g., `RGB`/`RGBA`)
+- `ResizeTo` (transform): resize images to target dimensions (with optional letterboxing)
+- `CenterCrop` (transform): center crop to target size
+- `FlipHorizontal`/`FlipVertical` (transform): flip images for augmentation
+- `Rotate` (transform): rotate by 90/180/270 degrees
 
 Image QC
 - `ImageQCCroppedAtEdges` (qc): flags if foreground touches any image border
   - RGBA: uses alpha; RGB: compares to provided BG color with tolerance
   - Writes QC record shape: `metadata["qc"][name] = { ok: bool, cropped: bool, touching_edges: {...}, width, height }`
 
-Writers
-- `ImageWriterFolder` (writer transform): writes 2D images to a folder (filenames default to `{id}.png`).
+Image Labeling
+- `LabelVisionToText` (label): generates captions using vision-language models via DSPy
+  - Args: `model`, `profile`, `field`, `max_chars`, `max_tokens`, `overwrite`, `custom_prompt`
+  - Profiles: `sdxl` (220 char, concise), `generic` (256 char, flexible)
+  - Models: `gemini/gemini-2.5-flash-lite`, `openai/gpt-4o-mini`, `openai/gpt-4.1-nano`
+  - Stores caption in `metadata[field]` (default: `labels.caption`)
+  - Presets: `LabelVisionToTextStableDiffusion`, `LabelVisionToTextSDXL`
+  - Requires: `GEMINI_API_KEY` or `OPENAI_API_KEY` environment variable
 
-## Quickstart (GLBs → screenshots → background → RGB → QC report)
+Writers
+- `ImageWriterFolder` (writer transform): writes 2D images to a folder (filenames default to `{id}.png`)
+- `DestinationLocal` (destination): writes images to local folder with metadata preservation
+
+## Quickstart Examples
+
+### Basic: GLBs → Screenshots → QC
 
 Use the development script in `scripts/run_pipeline.py`:
 
@@ -90,8 +110,56 @@ Outputs:
 - QC report: `--out/qc_report.json` (override with `--report`)
 
 Notes:
-- Set `BLENDER_PATH` if Blender isn’t auto-detected
+- Set `BLENDER_PATH` if Blender isn't auto-detected
 - Requires Pillow (`pip install pillow`)
+
+### Training Data Prep: 3D Models → Screenshots → Captions → Dataset
+
+```python
+from omniflow.pipeline import Pipeline
+from omniflow.steps import (
+    MeshTransformNormalizeMesh,
+    MeshScreenshots,
+    ImageTransformSetBackground,
+    LabelVisionToTextStableDiffusion,
+)
+from omniflow.utils.sources import SourceFolder
+from omniflow.utils.destinations import DestinationLocal
+
+# Load 3D models
+source = SourceFolder(modality="3d_mesh", path="./models", pattern="*.glb")
+
+# Build pipeline
+pipe = (
+    Pipeline(source)
+    .add(MeshTransformNormalizeMesh())
+    .add(MeshScreenshots(
+        elevation=15,
+        azimuth=[0, 45, 90, 135, 180, 225, 270, 315],
+        fov=35,
+        size=512
+    ))
+    .add(ImageTransformSetBackground(color="#ffffff"))
+    .add(LabelVisionToTextStableDiffusion(
+        model="gemini/gemini-2.5-flash-lite",
+        context_hint="3D block model render"
+    ))
+    .add(DestinationLocal(out_dir="./training_data"))
+)
+
+# Run with batching and parallelism
+pipe.compile()
+pipe.run(batch_size=4, num_workers=2)
+```
+
+Environment setup:
+```bash
+export GEMINI_API_KEY="your-api-key-here"
+# or
+export OPENAI_API_KEY="your-api-key-here"
+```
+
+Output: Images saved with captions in `metadata["labels"]["caption"]` for downstream training.
 
 ## QC usage pattern
 
@@ -125,23 +193,58 @@ Default: QC steps are read-only and annotate metadata only.
 
 ## Roadmap
 
+### Completed ✅
+- ✅ Vision-to-text labeling via DSPy (SDXL, generic profiles)
+- ✅ Batching and parallelism for throughput
+- ✅ Provenance tracking in metadata
+- ✅ Multiple image transforms (resize, crop, flip, rotate)
+
+### Planned
+- Flexible output writers with schema mapping (JSONL, HuggingFace datasets, Parquet)
+- Dataset-level operations (shuffle, split, deduplicate, sample)
 - Camera fit: compute distance from bounds and FOV to avoid cropping
-- Parallelism: batch/parallel render invocations for throughput
-- Observability: structured logs, per-output provenance
-- Clean steps: drop/correct based on QC
-- Additional providers (e.g., nvdiffrast); more modalities (audio, text)
+- Clean steps: drop/correct based on QC flags
+- Text modality pipeline (cleaning, templating, QC)
+- Additional labeling backends (BLIP-2, LLaVA, local models)
+- Multi-view grouping/aggregation (select best, combine captions)
+- Additional providers (e.g., nvdiffrast)
+- Resumability and checkpointing
+
+## Requirements
+
+Core dependencies:
+```bash
+pip install pillow trimesh numpy
+```
+
+For labeling (caption generation):
+```bash
+pip install dspy-ai
+```
+
+For 3D rendering:
+- Blender 3.0+ (set `BLENDER_PATH` or install to default location)
 
 ## Local development
+
+- Install in development mode:
+  ```bash
+  cd omniflow
+  python -m venv .venv
+  source .venv/bin/activate
+  pip install -r requirements.txt
+  ```
+
+- Run tests:
+  ```bash
+  pytest tests/ -v --cov=omniflow
+  ```
 
 - Provider test:
   ```bash
   python -m scripts.test_blender_provider --model ./some.glb --out ./tmp --transparent --verbose
   ```
-- Full pipeline (see Quickstart)
-- Optional editable install for cleaner imports:
-  ```bash
-  pip install -e .
-  ```
+- Full pipeline (see Quickstart examples)
 
 ## Contributing
 

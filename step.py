@@ -14,10 +14,11 @@ class StepType:
     TRANSFORM = "transform"
     CLEAN = "clean"
     QC = "qc"
+    LABEL = "label"
 
 class PipelineStep:
     """
-    Base class for all steps (transform/clean/qc).
+    Base class for all steps (transform/clean/qc/label).
     Subclasses implement `_run` to yield new Samples. QC should not mutate content.
     """
     name: str
