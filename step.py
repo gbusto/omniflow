@@ -32,6 +32,17 @@ class PipelineStep:
         self.signature = signature
         self.common_params = common_params
 
+    def preflight(self) -> None:
+        """Validate that step can run (check dependencies, providers, etc.).
+        
+        Called during Pipeline.compile() to fail fast before execution.
+        Subclasses can override to add specific validation.
+        
+        Raises:
+            RuntimeError: If step cannot run (missing dependencies, invalid config, etc.)
+        """
+        pass  # Default: no checks
+
     def __call__(self, ds: Dataset, **params) -> Dataset:
         """Execute the step over a dataset stream with merged parameters."""
         eff = {**self.common_params, **params}

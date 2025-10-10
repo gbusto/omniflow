@@ -11,25 +11,12 @@ import os
 from ..types import Sample, Modality
 from ..step import PipelineStep, StepSignature, StepType
 from ..errors import PipelineConfigError
+from ..provider_registry import provider_registry
 
 try:
-    import dspy
     from PIL import Image
 except ImportError:
-    dspy = None
     Image = None
-
-
-# Define ImageCaptioner signature only if dspy is available
-if dspy is not None:
-    class ImageCaptioner(dspy.Signature):
-        """Generate a descriptive caption for an image following specific style guidelines."""
-        
-        image: dspy.Image = dspy.InputField(desc="The image to caption")
-        guidance = dspy.InputField(desc="Instructions and style guidance for caption generation")
-        caption = dspy.OutputField(desc="A descriptive caption for the image")
-else:
-    ImageCaptioner = None
 
 
 # Label profiles: minimal presets; prefer custom_prompt for full control
@@ -63,56 +50,52 @@ class LabelingStep(PipelineStep):
 
 
 class LabelVisionToText(LabelingStep):
-    """Generate text captions for images and store in metadata.
+    """Generate text captions for images using AI vision models.
     
     Input: 2d_image (PIL.Image)
     Output: 2d_image (PIL.Image, unchanged; caption added to metadata)
     Arity: one_to_one
     
-    Uses DSPy with vision-capable models to generate captions. Supports multiple
-    model backends via DSPy's unified interface.
+    Routes to a caption provider (Gemini, OpenAI) to generate captions based
+    on style profiles and custom guidance.
     
     Args:
-        model: Model name in format "provider/model" 
-               Examples: "gemini/gemini-2.5-flash-lite", "openai/gpt-4o-mini", "openai/gpt-4.1-nano"
-        profile: Label style profile - one of: stable_diffusion, sdxl, flux, qwen, generic
+        provider: Caption provider alias (e.g., "gemini", "openai")
+        model: Model name for the provider (e.g., "gemini-2.5-flash-lite", "gpt-4o-mini")
+        profile: Label style profile ("sdxl", "generic")
         field: Metadata key to store caption (default: "labels.caption")
         template_override: Optional custom template string with {raw} placeholder
         max_chars_override: Optional custom character limit
         max_tokens: Optional token cap using simple whitespace tokenization
+        overwrite: Whether to overwrite existing captions
         custom_prompt: Optional custom guidance prompt (completely overrides profile guidance)
-        context_hint: Optional hint about the image type (e.g., "3D render", "photograph")
-        cache_dir: Optional DSPy cache directory for responses
-        
-    Environment Variables:
-        GEMINI_API_KEY: Required for gemini/* models
-        OPENAI_API_KEY: Required for openai/* models
+        context_hint: Optional hint about the image type (e.g., "3D render")
         
     Example:
-        ```python
-        # Basic usage with Gemini
-        .add(LabelVisionToText(
-            model="gemini/gemini-2.0-flash-exp",
-            profile="stable_diffusion"
-        ))
-        
-        # Custom template for 3D renders
-        .add(LabelVisionToText(
-            model="openai/gpt-4o-mini",
-            profile="sdxl",
-            template_override="3D render of {raw}, high quality, detailed",
-            context_hint="3D render"
-        ))
-        ```
+        >>> # Basic usage with Gemini
+        >>> LabelVisionToText(
+        ...     provider="gemini",
+        ...     model="gemini-2.5-flash-lite",
+        ...     profile="sdxl"
+        ... )
+        >>> 
+        >>> # OpenAI with custom context
+        >>> LabelVisionToText(
+        ...     provider="openai",
+        ...     model="gpt-4o-mini",
+        ...     profile="sdxl",
+        ...     context_hint="3D block model render"
+        ... )
     
-    Raises:
-        RuntimeError: If required packages (dspy, PIL) are not installed
-        PipelineConfigError: If API keys are missing or model is invalid
+    Environment Variables:
+        GEMINI_API_KEY: Required for provider="gemini"
+        OPENAI_API_KEY: Required for provider="openai"
     """
     
     def __init__(
         self,
-        model: str = "gemini/gemini-2.5-flash-lite",
+        provider: str = "gemini",
+        model: str = "gemini-2.5-flash-lite",
         profile: str = "sdxl",
         field: str = "labels.caption",
         template_override: Optional[str] = None,
@@ -121,7 +104,6 @@ class LabelVisionToText(LabelingStep):
         overwrite: bool = False,
         custom_prompt: Optional[str] = None,
         context_hint: Optional[str] = None,
-        cache_dir: Optional[str] = None,
         name: str = "label.vision_to_text",
         **common_params
     ):
@@ -132,15 +114,12 @@ class LabelVisionToText(LabelingStep):
         )
         super().__init__(name, StepType.LABEL, signature, **common_params)
         
-        if dspy is None:
-            raise RuntimeError(
-                "dspy is required for LabelVisionToText. Install with: pip install dspy-ai"
-            )
         if Image is None:
             raise RuntimeError(
                 "Pillow is required for LabelVisionToText. Install with: pip install pillow"
             )
         
+        self.provider_alias = provider
         self.model = model
         self.profile = profile
         self.field = field
@@ -150,7 +129,7 @@ class LabelVisionToText(LabelingStep):
         self.overwrite = bool(overwrite)
         self.custom_prompt = custom_prompt
         self.context_hint = context_hint
-        self.cache_dir = cache_dir
+        self._provider = None  # Cached provider instance
         
         # Validate/normalize profile (alias stable_diffusion -> sdxl)
         if profile == "stable_diffusion":
@@ -159,20 +138,22 @@ class LabelVisionToText(LabelingStep):
             raise PipelineConfigError(
                 f"Unknown profile '{self.profile}'. Choose from: {', '.join(LABEL_PROFILES.keys())}"
             )
-        
-        # Validate API keys based on model
-        provider = model.split("/")[0] if "/" in model else model
-        if provider == "gemini" and not os.getenv("GEMINI_API_KEY"):
-            raise PipelineConfigError(
-                "GEMINI_API_KEY environment variable is required for gemini models"
-            )
-        if provider == "openai" and not os.getenv("OPENAI_API_KEY"):
-            raise PipelineConfigError(
-                "OPENAI_API_KEY environment variable is required for openai models"
-            )
+    
+    def preflight(self) -> None:
+        """Validate caption provider is available and can run."""
+        try:
+            self._provider = provider_registry.get(kind="model", alias=self.provider_alias)
+            self._provider.preflight()
+        except Exception as e:
+            available = provider_registry.list(kind="model", capability="caption")
+            raise RuntimeError(
+                f"Caption provider '{self.provider_alias}' failed preflight. "
+                f"Available providers: {available}. Error: {e}"
+            ) from e
     
     def _run(self, samples: Iterator[Sample], **params) -> Iterator[Sample]:
         # Merge params
+        provider_alias = params.get("provider", self.provider_alias)
         model = params.get("model", self.model)
         profile = params.get("profile", self.profile)
         field = params.get("field", self.field)
@@ -182,19 +163,16 @@ class LabelVisionToText(LabelingStep):
         overwrite = bool(params.get("overwrite", self.overwrite))
         custom_prompt = params.get("custom_prompt", self.custom_prompt)
         context_hint = params.get("context_hint", self.context_hint)
-        cache_dir = params.get("cache_dir", self.cache_dir)
+        
+        # Get provider (use cached if alias hasn't changed)
+        if self._provider is None or provider_alias != self.provider_alias:
+            self._provider = provider_registry.get(kind="model", alias=provider_alias)
         
         # Get profile config
         profile_config = LABEL_PROFILES.get(profile, LABEL_PROFILES["generic"])
         template = template_override or profile_config["template"]
         max_chars = max_chars_override or profile_config["max_chars"]
         system_prompt = profile_config["system_prompt"]
-        
-        # Configure DSPy LM
-        lm = dspy.LM(model, cache=cache_dir is not None if cache_dir else False)
-        
-        # Create captioner module
-        captioner = dspy.ChainOfThought(ImageCaptioner)
         
         for sample in samples:
             if sample.modality != Modality.IMAGE:
@@ -235,17 +213,13 @@ class LabelVisionToText(LabelingStep):
                     guidance_parts.append(f"\nExample format: {profile_config['example_format']}")
                     guidance = "\n".join(guidance_parts)
                 
-                # Create dspy.Image from PIL image
-                dspy_image = dspy.Image(img)
-                
-                # Generate caption using DSPy with thread-safe context
-                with dspy.context(lm=lm):
-                    result = captioner(
-                        image=dspy_image,
-                        guidance=guidance
-                    )
-                
-                raw_caption = result.caption.strip()
+                # Generate caption using provider
+                raw_caption = self._provider.caption(
+                    image=img,
+                    model=model,
+                    guidance=guidance,
+                    max_tokens=max_tokens
+                )
                 
                 # Apply character limit
                 if len(raw_caption) > max_chars:
@@ -282,6 +256,7 @@ class LabelVisionToText(LabelingStep):
                 # Add provenance
                 meta.setdefault("provenance", []).append({
                     "step": self.name,
+                    "provider": provider_alias,
                     "model": model,
                     "profile": profile,
                     "field": field,
@@ -323,15 +298,19 @@ class LabelVisionToTextStableDiffusion(LabelVisionToText):
     - Focus on visual elements relevant to text-to-image training
     
     Args:
-        model: DSPy model name (default: gemini/gemini-2.5-flash-lite)
+        provider: Caption provider alias (default: "gemini")
+        model: Model name for the provider (default: "gemini-2.5-flash-lite")
         template_override: Optional custom template
+        max_tokens: Optional token cap
+        overwrite: Whether to overwrite existing captions
         custom_prompt: Optional custom guidance prompt (overrides profile defaults)
         context_hint: Optional context about image type
     """
     
     def __init__(
         self,
-        model: str = "gemini/gemini-2.5-flash-lite",
+        provider: str = "gemini",
+        model: str = "gemini-2.5-flash-lite",
         template_override: Optional[str] = None,
         max_tokens: Optional[int] = None,
         overwrite: bool = False,
@@ -341,6 +320,7 @@ class LabelVisionToTextStableDiffusion(LabelVisionToText):
         **common_params
     ):
         super().__init__(
+            provider=provider,
             model=model,
             profile="sdxl",
             field="labels.caption",
@@ -359,7 +339,8 @@ class LabelVisionToTextSDXL(LabelVisionToText):
     
     def __init__(
         self,
-        model: str = "gemini/gemini-2.5-flash-lite",
+        provider: str = "gemini",
+        model: str = "gemini-2.5-flash-lite",
         template_override: Optional[str] = None,
         max_tokens: Optional[int] = None,
         overwrite: bool = False,
@@ -369,6 +350,7 @@ class LabelVisionToTextSDXL(LabelVisionToText):
         **common_params
     ):
         super().__init__(
+            provider=provider,
             model=model,
             profile="sdxl",
             field="labels.caption",

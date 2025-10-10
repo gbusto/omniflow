@@ -5,13 +5,15 @@ from PIL import Image
 
 from omniflow.types import Sample, Dataset, Modality
 from omniflow.steps.mesh_transform import MeshScreenshots
-from omniflow.provider_registry import provider_registry
-from omniflow.providers.screenshot import ScreenshotProvider
+from omniflow.provider_registry import provider_registry, ProviderBase
 from omniflow.errors import PipelineConfigError
 
 
-class _FakeProvider(ScreenshotProvider):
-    name = "fake"
+class _FakeProvider(ProviderBase):
+    """Fake mesh render provider for testing."""
+    
+    def __init__(self):
+        super().__init__(alias="fake", kind="mesh_render", capabilities={"render"})
 
     def render(self, mesh, views, fov_degrees, size_px, bg, verbose=False):
         images = []

@@ -38,19 +38,82 @@ Each step declares a `StepSignature(input_modality, output_modality, arity)` and
 
 ## Providers
 
-3D → 2D screenshots use a provider abstraction:
+Omniflow uses a unified provider system for extensibility. Providers handle external services (rendering, AI models) with consistent interfaces.
 
-- `ScreenshotProvider`: returns list of `(image_id, PIL.Image)`
-- `BlenderProvider`: headless Blender runner using a tiny helper script to render models “as-is” (original materials)
+### Provider Architecture
 
-Blender path resolution:
-- Preferred: set `BLENDER_PATH` to your Blender binary
-- Fallback: PATH lookup and OS defaults (includes macOS `/Applications/Blender.app/Contents/MacOS/Blender`)
+- **ProviderBase**: Base class with `alias`, `kind`, `capabilities`, and `preflight()` validation
+- **Capability Protocols**: `ProviderCaption` (image captioning), `ProviderMeshRender` (3D rendering)
+- **Registry**: Central `provider_registry` for discovery and validation
 
-Helper script: `omniflow/blender_scripts/render_as_is.py`
-- Loads GLB, positions camera per azimuth/elevation, sets FOV (degrees)
-- Adds simple ambient + key light by default
-- Renders PNG (transparent if requested)
+### Available Providers
+
+**Mesh Rendering** (kind=`mesh_render`)
+- `blender`: Headless Blender renderer for GLB/GLTF files
+  - Requires: Blender 3.0+ (set `BLENDER_PATH` or install to default location)
+  - Capabilities: `render`
+
+**AI Models** (kind=`model`)
+- `gemini`: Google Gemini vision models (gemini-2.5-flash-lite, etc.)
+  - Requires: `dspy-ai` package, `GEMINI_API_KEY` environment variable
+  - Capabilities: `caption`
+- `openai`: OpenAI GPT-4 vision models (gpt-4o-mini, gpt-4.1-nano, etc.)
+  - Requires: `dspy-ai` package, `OPENAI_API_KEY` environment variable
+  - Capabilities: `caption`
+
+#### Providers at a glance
+
+| Kind         | Alias    | Capabilities | Requirements                      |
+|--------------|----------|--------------|-----------------------------------|
+| mesh_render  | blender  | render       | Blender 3.0+ (`BLENDER_PATH` opt) |
+| model        | gemini   | caption      | `dspy-ai`, `GEMINI_API_KEY`       |
+| model        | openai   | caption      | `dspy-ai`, `OPENAI_API_KEY`       |
+
+### Using Providers
+
+Steps accept a `provider` parameter to select the backend:
+
+```python
+# Mesh rendering
+MeshScreenshots(provider="blender", ...)
+
+# Caption generation
+LabelVisionToText(provider="gemini", model="gemini-2.5-flash-lite", ...)
+LabelVisionToText(provider="openai", model="gpt-4o-mini", ...)
+```
+
+#### Discover providers in code
+
+```python
+from omniflow.provider_registry import provider_registry
+
+# List caption-capable model providers
+print(provider_registry.providers_for(kind="model", capability="caption"))
+
+# List mesh render providers
+print(provider_registry.providers_for(kind="mesh_render", capability="render"))
+```
+
+### Preflight Validation
+
+The `Pipeline.compile()` method calls `preflight()` on each step, which validates:
+- Provider is available and registered
+- Required environment variables are set (API keys)
+- Dependencies are installed (Blender, dspy-ai, etc.)
+
+This ensures fail-fast behavior before pipeline execution.
+
+#### Common preflight failure modes
+
+- Missing API key: `GEMINI_API_KEY` / `OPENAI_API_KEY` not set
+- Missing dependency: `dspy-ai` not installed (for model providers)
+- Blender not found: `BLENDER_PATH` not set and auto-detect failed
+
+Example error during `compile()`:
+
+```text
+PipelineConfigError: Preflight check failed for step 'label.vision_to_text': Caption provider 'gemini' failed preflight. Available providers: ['gemini', 'openai']. Error: GEMINI_API_KEY environment variable required for ProviderGemini.
+```
 
 ## Available steps (initial)
 
@@ -75,13 +138,14 @@ Image QC
   - Writes QC record shape: `metadata["qc"][name] = { ok: bool, cropped: bool, touching_edges: {...}, width, height }`
 
 Image Labeling
-- `LabelVisionToText` (label): generates captions using vision-language models via DSPy
-  - Args: `model`, `profile`, `field`, `max_chars`, `max_tokens`, `overwrite`, `custom_prompt`
-  - Profiles: `sdxl` (220 char, concise), `generic` (256 char, flexible)
-  - Models: `gemini/gemini-2.5-flash-lite`, `openai/gpt-4o-mini`, `openai/gpt-4.1-nano`
+- `LabelVisionToText` (label): generates captions using AI vision models
+  - Args: `provider`, `model`, `profile`, `field`, `max_chars`, `max_tokens`, `overwrite`, `custom_prompt`
+  - Providers: `gemini` (default), `openai`
+  - Models: `gemini-2.5-flash-lite`, `gpt-4o-mini`, `gpt-4.1-nano`
+  - Profiles: `sdxl` (220 char, concise for SD/SDXL training), `generic` (256 char, flexible)
   - Stores caption in `metadata[field]` (default: `labels.caption`)
   - Presets: `LabelVisionToTextStableDiffusion`, `LabelVisionToTextSDXL`
-  - Requires: `GEMINI_API_KEY` or `OPENAI_API_KEY` environment variable
+  - Requires: `dspy-ai` package and provider-specific API key
 
 Destinations (Training Data Writers)
 
@@ -143,7 +207,7 @@ from omniflow.steps import (
     LabelVisionToTextStableDiffusion,
 )
 from omniflow.utils.sources import SourceFolder
-from omniflow.utils.destinations import DestinationLocal
+from omniflow import DestinationJSONLImageText
 
 # Load 3D models
 source = SourceFolder(modality="3d_mesh", path="./models", pattern="*.glb")
@@ -153,6 +217,7 @@ pipe = (
     Pipeline(source)
     .add(MeshTransformNormalizeMesh())
     .add(MeshScreenshots(
+        provider="blender",  # Mesh render provider
         elevation=15,
         azimuth=[0, 45, 90, 135, 180, 225, 270, 315],
         fov=35,
@@ -160,25 +225,58 @@ pipe = (
     ))
     .add(ImageTransformSetBackground(color="#ffffff"))
     .add(LabelVisionToTextStableDiffusion(
-        model="gemini/gemini-2.5-flash-lite",
+        provider="gemini",  # Caption provider
+        model="gemini-2.5-flash-lite",
         context_hint="3D block model render"
     ))
-    .add(DestinationLocal(out_dir="./training_data"))
+    .add(DestinationJSONLImageText(
+        out_path="./training/data.jsonl",
+        media_dir="./training"
+    ))
 )
 
-# Run with batching and parallelism
+# Preflight checks providers, API keys, dependencies
 pipe.compile()
+
+# Run with batching and parallelism
 pipe.run(batch_size=4, num_workers=2)
 ```
 
 Environment setup:
 ```bash
+export BLENDER_PATH="/path/to/blender"  # Optional if Blender is in PATH
 export GEMINI_API_KEY="your-api-key-here"
 # or
 export OPENAI_API_KEY="your-api-key-here"
 ```
 
-Output: Images saved with captions in `metadata["labels"]["caption"]` for downstream training.
+Output: JSONL file with image paths and captions, ready for SDXL/Diffusers training.
+
+### Implementing a Custom Provider
+
+Create a minimal provider by subclassing `ProviderBase`. For example, a mock caption provider:
+
+```python
+from omniflow.provider_registry import ProviderBase, provider_registry
+
+class ProviderMyCaption(ProviderBase):
+    def __init__(self):
+        super().__init__(alias="mycaption", kind="model", capabilities={"caption"})
+
+    def preflight(self):
+        # Validate dependencies/env as needed
+        pass
+
+    def caption(self, image, model: str, guidance: str, max_tokens: int | None = None) -> str:
+        # Implement your captioning logic
+        return "custom caption"
+
+# Register it at startup
+provider_registry.register(ProviderMyCaption())
+
+# Use it in a pipeline
+# LabelVisionToText(provider="mycaption", model="ignored")
+```
 
 ## Output Formats
 

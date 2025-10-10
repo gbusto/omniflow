@@ -139,19 +139,28 @@ class MeshTransformUniformScale(PipelineStep):
             yield Sample(id=sample.id, modality=sample.modality, content=m, metadata=sample.metadata)
 
 class MeshScreenshots(PipelineStep):
-    """Render off-screen screenshots of a 3D mesh using an external provider.
+    """Render off-screen screenshots of a 3D mesh using a render provider.
 
     Input Modality: 3d_mesh
     Output Modality: 2d_image
     Arity: one_to_many
 
     Args:
-        provider (str): Rendering backend. Only "blender" supported for now.
-        elevation (list[float] | float): Degrees; single value broadcast or list.
-        azimuth (list[float] | float): Degrees; single value broadcast or list matching elevation length.
-        fov (float): Camera field of view in degrees.
-        size (int): Output square size in pixels.
-        bg (str | None): Hex color or None to keep alpha.
+        provider: Rendering backend alias (e.g., "blender")
+        elevation: Camera elevation in degrees (single value or list)
+        azimuth: Camera azimuth in degrees (single value or list)
+        fov: Camera field of view in degrees
+        size: Output square size in pixels
+        bg: Background color (hex) or None for transparent
+        
+    Example:
+        >>> MeshScreenshots(
+        ...     provider="blender",
+        ...     elevation=[0, 15, 30],
+        ...     azimuth=[0, 45, 90, 135, 180, 225, 270, 315],
+        ...     fov=35,
+        ...     size=512
+        ... )
     """
     def __init__(
         self,
@@ -171,23 +180,40 @@ class MeshScreenshots(PipelineStep):
             arity="one_to_many",
         )
         super().__init__(name, StepType.TRANSFORM, signature, **common_params)
-        self.provider = provider
+        self.provider_alias = provider
         self.elevation = elevation
         self.azimuth = azimuth
         self.fov = fov
         self.size = size
         self.bg = bg
         self.concurrency = concurrency
+        self._provider = None  # Cached provider instance
+    
+    def preflight(self) -> None:
+        """Validate mesh render provider is available and can run."""
+        try:
+            self._provider = provider_registry.get(kind="mesh_render", alias=self.provider_alias)
+            self._provider.preflight()
+        except Exception as e:
+            available = provider_registry.list(kind="mesh_render")
+            raise RuntimeError(
+                f"Mesh render provider '{self.provider_alias}' failed preflight. "
+                f"Available providers: {available}. Error: {e}"
+            ) from e
 
     def _run(self, samples: Iterator[Sample], **params) -> Iterator[Sample]:
         # Merge instance-level parameters with run-time overrides
-        provider_name = params.get("provider", self.provider)
+        provider_alias = params.get("provider", self.provider_alias)
         elevation = params.get("elevation", self.elevation)
         azimuth = params.get("azimuth", self.azimuth)
         fov = params.get("fov", self.fov)
         size = params.get("size", self.size)
         bg = params.get("bg", self.bg)
         verbose = params.get("verbose", False)
+
+        # Get provider (use cached if alias hasn't changed)
+        if self._provider is None or provider_alias != self.provider_alias:
+            self._provider = provider_registry.get(kind="mesh_render", alias=provider_alias)
 
         # Normalize and broadcast views
         if isinstance(elevation, (int, float)):
@@ -207,8 +233,6 @@ class MeshScreenshots(PipelineStep):
                 raise PipelineConfigError("elevation and azimuth must be the same length or broadcastable")
         views = list(zip(elevation, azimuth))
 
-        renderer = provider_registry.get(provider_name)
-
         # Strict streaming: process one sample at a time to align with pipeline semantics
         for sample in samples:
             if sample.modality != Modality.MESH:
@@ -216,11 +240,11 @@ class MeshScreenshots(PipelineStep):
                     f"Expected input modality {Modality.MESH.value}, got {sample.modality.value} for {self.name}"
                 )
 
-            images = renderer.render(sample.content, views, fov, size, bg, verbose=verbose)
+            images = self._provider.render(sample.content, views, fov, size, bg, verbose=verbose)
             for idx, (image_id, image_obj) in enumerate(images):
                 meta = dict(sample.metadata)
                 meta.setdefault("parent", {})["id"] = sample.id
-                meta.setdefault("view", {})["provider"] = provider_name
+                meta.setdefault("view", {})["provider"] = provider_alias
                 meta["view"].update({
                     "elevation": views[idx][0],
                     "azimuth": views[idx][1],

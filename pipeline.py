@@ -36,7 +36,7 @@ class Pipeline:
         return self
 
     def compile(self):
-        """Preflight modality continuity and basic arity sanity."""
+        """Preflight modality continuity, arity sanity, and step-specific checks."""
         sigs: List[StepSignature] = [s.signature for s in self.steps]
         for i in range(len(sigs) - 1):
             a, b = sigs[i], sigs[i+1]
@@ -49,6 +49,16 @@ class Pipeline:
                 raise PipelineConfigError(
                     "Arity mismatch: many_to_one followed by one_to_many requires an explicit regroup step."
                 )
+        
+        # Call preflight on each step to validate dependencies, providers, etc.
+        for step in self.steps:
+            try:
+                step.preflight()
+            except Exception as e:
+                raise PipelineConfigError(
+                    f"Preflight check failed for step '{step.name}': {e}"
+                ) from e
+        
         return self
 
     def stream(self) -> Dataset:
