@@ -37,6 +37,7 @@ from omniflow.steps import (
     ImageQCCoverage,
     ImageCleanMinResolution,
     ImageCleanAspectRatioRange,
+    # LabelVisionToText,  # Optional labeling step (see below)
 )
 from omniflow.utils.sources import SourceHF
 from omniflow.utils.destinations import DestinationLocal
@@ -65,6 +66,12 @@ def main():
         .add(ImageCleanAspectRatioRange(min_ratio=0.5, max_ratio=2.0))
         .add(DestinationLocal(out_dir="./OUT"))
     )
+
+    # Optional: add captions using provider-based labeling (uncomment to use)
+    # from omniflow.steps.labeling import LabelVisionToText
+    # pipe = pipe.add(LabelVisionToText(
+    #     provider="gemini", model="gemini-2.5-flash-lite", profile="sdxl"
+    # ))
 
     pipe.compile()
     pipe.run(summary_out_path=None, print_summary=True)

@@ -59,7 +59,7 @@ def run_combined_pipeline(ds: Dataset, out_dir: Path, size: int, fov: float, el:
     pipe = (
         Pipeline(ds)
         .add(MeshTransformNormalizeMesh())
-        .add(MeshScreenshots(elevation=el, azimuth=az, fov=fov, size=size, bg=None))
+        .add(MeshScreenshots(provider="blender", elevation=el, azimuth=az, fov=fov, size=size, bg=None))
         .add(ImageTransformSetBackground(color=bg))
         .add(DestinationLocal(out_dir=out_dir))
     )

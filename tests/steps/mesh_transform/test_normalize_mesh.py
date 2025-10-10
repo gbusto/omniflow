@@ -3,6 +3,8 @@ import trimesh
 import numpy as np
 from omniflow.types import Modality, Sample, Dataset
 from omniflow.steps.mesh_transform import MeshTransformNormalizeMesh
+from pathlib import Path
+import tempfile
 
 # --- Test Cases for NormalizeMesh ---
 
@@ -46,3 +48,24 @@ def test_normalize_mesh(sample_from_mesh: Sample):
         expected_scale_factor_applied = 1.0 / original_max_extent
 
     assert np.isclose(xform_meta["scale_factor_applied"], expected_scale_factor_applied, atol=1e-6)
+
+
+def test_normalize_mesh_from_path(sample_from_mesh: Sample):
+    """Normalize step should load mesh from a file path when given a path."""
+    mesh: trimesh.Trimesh = sample_from_mesh.content
+    with tempfile.TemporaryDirectory(prefix="omniflow_test_") as td:
+        glb_path = Path(td) / "mesh.glb"
+        mesh.export(str(glb_path))
+
+        sample_path = Sample(id="from_path", modality=Modality.MESH, content=str(glb_path))
+        ds = Dataset(samples=iter([sample_path]))
+
+        step = MeshTransformNormalizeMesh(scale_factor=1.0, center_to_origin=True)
+        processed = step(ds)
+        out = next(processed.samples)
+
+        assert out.modality == Modality.MESH
+        assert isinstance(out.content, trimesh.Trimesh)
+        # Centroid near origin and max extent ~ 1.0 after normalization
+        assert np.allclose(out.content.centroid, [0, 0, 0], atol=1e-6)
+        assert np.isclose(np.max(out.content.extents), 1.0, atol=1e-6)

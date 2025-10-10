@@ -41,6 +41,8 @@ def run_once(args, batch_size, num_workers):
         .add(ImageTransformResizeTo(size=(args.width, args.height), keep_aspect=True))
         .add(DestinationLocal(out_dir=args.out, filename_template="{id}.png"))
     )
+    # Preflight validation to surface env/dependency issues early
+    pipe.compile()
     start = time.perf_counter()
     final = pipe.run(batch_size=batch_size, num_workers=num_workers, print_summary=False, summary_out_path=None)
     dur_s = time.perf_counter() - start

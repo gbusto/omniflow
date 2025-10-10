@@ -31,8 +31,8 @@ Each step declares a `StepSignature(input_modality, output_modality, arity)` and
 - Optional batching (default batch_size=1): `Pipeline.run(batch_size=N)` processes up to N items end-to-end, then releases them before loading the next batch. This bounds memory.
 - Optional parallelism: `Pipeline.run(num_workers=W)` runs up to W batches concurrently end-to-end (threads; portable, good for I/O-bound). In-flight items ≈ `N * W`.
 - Fanout: one-to-many steps expand within the batch. Downstream steps see the expanded items. Keep `views` (or fanout factors) modest or use smaller `batch_size` to bound memory.
-- Representations by modality:
-  - `3d_mesh`: file path (string). Steps/providers open/process/close per sample.
+- Representations by modality (canonical, in-memory between steps):
+  - `3d_mesh`: in-memory `trimesh.Trimesh` (default from sources). Providers that require files (e.g., Blender) transparently export a temporary `.glb` and auto-clean.
   - `2d_image`: in-memory `PIL.Image`. Early downscale keeps memory low.
 - Persistence: only writer steps (e.g., `DestinationLocal`) save artifacts. This provides natural progress saving. Stage checkpoints and resumability may be added later.
 
@@ -94,12 +94,29 @@ print(provider_registry.providers_for(kind="model", capability="caption"))
 print(provider_registry.providers_for(kind="mesh_render", capability="render"))
 ```
 
+### Sources: representation switch
+
+For local folders, you can choose what the source yields via `representation`:
+
+```python
+# Default: in-memory objects (recommended)
+source = SourceFolder(modality="3d_mesh", path="./MODELS", pattern="*.glb", representation="object")
+
+# Power users: stream file paths and let the first transform load lazily
+source = SourceFolder(modality="3d_mesh", path="./MODELS", pattern="*.glb", representation="path")
+```
+
+In both cases, streaming keeps memory bounded by `batch_size`; only the current batch is in memory.
+
 ### Preflight Validation
 
 The `Pipeline.compile()` method calls `preflight()` on each step, which validates:
 - Provider is available and registered
 - Required environment variables are set (API keys)
 - Dependencies are installed (Blender, dspy-ai, etc.)
+- I/O checks (where applicable):
+  - Writers create/delete a tiny sentinel in their target directories
+  - Render providers verify temporary directory create/write/delete
 
 This ensures fail-fast behavior before pipeline execution.
 
@@ -118,10 +135,10 @@ PipelineConfigError: Preflight check failed for step 'label.vision_to_text': Cap
 ## Available steps (initial)
 
 Mesh
-- `NormalizeMesh` (transform): centers/scales a `trimesh.Trimesh`
+- `NormalizeMesh` (transform): centers/scales a `trimesh.Trimesh` (accepts path or object; loads if path)
 - `MeshScreenshots` (transform, one-to-many): renders views via provider
   - Args: `provider`, `elevation`, `azimuth`, `fov`, `size`, `bg`, `verbose`
-  - Input: `3d_mesh` (currently expects a path to `.glb`)
+  - Input: `3d_mesh` (object or path). If given a `trimesh.Trimesh`, the provider transparently exports a temporary `.glb` for rendering.
   - Output: `2d_image` samples with metadata: `parent.id`, `view.{elevation, azimuth, fov, size, bg, provider}`
 
 Image
@@ -432,7 +449,9 @@ Default: QC steps are read-only and annotate metadata only.
 
 - Small provider interface and registry for pluggability
 - Minimal Blender helper (engine autodetect, basic lighting)
-- Steps avoid file I/O; scripts/pipelines choose how to persist
+- Canonical in-memory handoff between steps: sources yield in-memory objects by default (e.g., `trimesh.Trimesh`, `PIL.Image`), and steps operate on them. Providers that require files perform temporary export internally and auto-clean.
+- Declarative UX: users describe what they want done; Omniflow internalizes representation adaptation and temp storage. Writers are the only persistent I/O.
+- Preflight is fail-fast: dependencies, API keys, provider availability, and basic I/O permissions (sentinel writes) are checked in `compile()`.
 - Broadcasting: single `elevation`/`azimuth` values broadcast across views
 
 ## Roadmap

@@ -30,13 +30,18 @@ class ProviderBlender(ProviderBase):
         )
     
     def preflight(self) -> None:
-        """Validate Blender is available."""
+        """Validate Blender is available and temp I/O works."""
         try:
             blender_path = resolve_blender_path()
             if not blender_path or not Path(blender_path).exists():
                 raise RuntimeError(
                     "Blender executable not found. Set BLENDER_PATH or install Blender to default location."
                 )
+            # Temp dir write/delete sentinel
+            with tempfile.TemporaryDirectory(prefix="omniflow_blender_pf_") as td:
+                p = Path(td) / ".omniflow_pf"
+                p.write_text("ok")
+                p.unlink(missing_ok=True)
         except Exception as e:
             raise RuntimeError(f"Blender preflight check failed: {e}") from e
     
@@ -68,27 +73,43 @@ class ProviderBlender(ProviderBase):
             RuntimeError: If Blender rendering fails
         """
         blender_bin = resolve_blender_path()
-        
-        # Validate mesh input
-        if not isinstance(mesh, (str, os.PathLike)):
-            raise ValueError("BlenderProvider expects mesh to be a file path to a .glb or .gltf")
-        model_path = os.fspath(mesh)
-        if not os.path.exists(model_path):
-            raise FileNotFoundError(f"Mesh file not found: {model_path}")
-        
+
         # Extract elevation and azimuth lists
         elevations = [float(e) for (e, _a) in views]
         azimuths = [float(a) for (_e, a) in views]
-        
+
         results: List[Tuple[str, Any]] = []
         with tempfile.TemporaryDirectory(prefix="omniflow_blender_") as tmpdir:
             out_dir = Path(tmpdir)
-            
+
+            # Determine model path (accept Trimesh or path)
+            model_path: Optional[str]
+            is_trimesh = False
+            try:
+                import trimesh as _trimesh
+                is_trimesh = isinstance(mesh, _trimesh.Trimesh)
+            except Exception:
+                is_trimesh = False
+
+            if is_trimesh:
+                temp_glb = out_dir / "input.glb"
+                try:
+                    mesh.export(str(temp_glb))
+                except Exception as e:
+                    raise RuntimeError(f"Failed to export temporary GLB for Blender: {e}") from e
+                model_path = str(temp_glb)
+            else:
+                if not isinstance(mesh, (str, os.PathLike)):
+                    raise ValueError("BlenderProvider expects mesh to be a file path or a trimesh.Trimesh")
+                model_path = os.fspath(mesh)
+                if not os.path.exists(model_path):
+                    raise FileNotFoundError(f"Mesh file not found: {model_path}")
+
             # Locate Blender helper script
             script_path = Path(__file__).resolve().parents[1] / "blender_scripts" / "render_as_is.py"
             if not script_path.exists():
                 raise FileNotFoundError(f"Blender helper script not found: {script_path}")
-            
+
             # Build Blender command
             cmd = [
                 str(blender_bin),
@@ -102,10 +123,10 @@ class ProviderBlender(ProviderBase):
                 "--azimuth-angles", *[str(int(a)) for a in azimuths],
                 "--elevation-angles", *[str(int(e)) for e in elevations],
             ]
-            
+
             if bg is None:
                 cmd.append("--transparent")
-            
+
             # Execute Blender
             if verbose:
                 print("[ProviderBlender] Running:", " ".join(shlex.quote(part) for part in cmd))
@@ -117,7 +138,7 @@ class ProviderBlender(ProviderBase):
                 raise RuntimeError(
                     f"Blender render failed (exit {proc.returncode}).\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
                 )
-            
+
             # Collect rendered images
             for img_path in sorted(out_dir.glob("render_*.png")):
                 image_id = img_path.stem
@@ -127,6 +148,6 @@ class ProviderBlender(ProviderBase):
                     raise RuntimeError("Pillow (PIL) is required to load rendered images") from e
                 img = Image.open(str(img_path)).convert("RGBA" if bg is None else "RGB")
                 results.append((image_id, img))
-        
+
         return results
 

@@ -87,6 +87,16 @@ class DestinationLocal(PipelineStep):
         self.out_dir = Path(out_dir)
         self.filename_template = filename_template
 
+    def preflight(self) -> None:
+        # Verify we can create the directory and write a tiny sentinel
+        try:
+            self.out_dir.mkdir(parents=True, exist_ok=True)
+            sentinel = self.out_dir / ".omniflow_write_test"
+            sentinel.write_text("ok")
+            sentinel.unlink(missing_ok=True)
+        except Exception as e:
+            raise RuntimeError(f"DestinationLocal preflight failed for '{self.out_dir}': {e}") from e
+
     def _run(self, samples: Iterator[Sample], **params):
         if Image is None:
             raise RuntimeError("Pillow is required for DestinationLocal (pip install pillow)")
@@ -163,6 +173,19 @@ class DestinationJSONL(PipelineStep):
         self.schema_model = schema_model
         self.mapping = mapping
         self.json_mode = json_mode
+
+    def preflight(self) -> None:
+        try:
+            self.out_path.parent.mkdir(parents=True, exist_ok=True)
+            self.media_dir.mkdir(parents=True, exist_ok=True)
+            s1 = self.out_path.parent / ".omniflow_write_test"
+            s1.write_text("ok")
+            s1.unlink(missing_ok=True)
+            s2 = self.media_dir / ".omniflow_write_test"
+            s2.write_text("ok")
+            s2.unlink(missing_ok=True)
+        except Exception as e:
+            raise RuntimeError(f"DestinationJSONL preflight failed: {e}") from e
         
     def _run(self, samples: Iterator[Sample], **params) -> Iterator[Sample]:
         out_path = Path(params.get("out_path", self.out_path))
@@ -297,6 +320,15 @@ class DestinationFolderLayout(PipelineStep):
         super().__init__(name, StepType.TRANSFORM, signature, **common_params)
         self.root = Path(root)
         self.files = files
+
+    def preflight(self) -> None:
+        try:
+            self.root.mkdir(parents=True, exist_ok=True)
+            s = self.root / ".omniflow_write_test"
+            s.write_text("ok")
+            s.unlink(missing_ok=True)
+        except Exception as e:
+            raise RuntimeError(f"DestinationFolderLayout preflight failed for '{self.root}': {e}") from e
         
     def _run(self, samples: Iterator[Sample], **params) -> Iterator[Sample]:
         root = Path(params.get("root", self.root))

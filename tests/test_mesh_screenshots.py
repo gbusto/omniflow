@@ -2,6 +2,7 @@ import os
 import pytest
 
 from PIL import Image
+import trimesh
 
 from omniflow.types import Sample, Dataset, Modality
 from omniflow.steps.mesh_transform import MeshScreenshots
@@ -84,6 +85,17 @@ def test_mesh_screenshots_verbose_flag(tmp_path):
     step = MeshScreenshots(provider="fake", elevation=[15], azimuth=[0], fov=35, size=16, bg=None)
     out = list(step(ds, verbose=True).samples)
     assert len(out) == 1
+
+
+def test_mesh_screenshots_accepts_trimesh():
+    _register_fake()
+    # Create a simple in-memory mesh
+    mesh = trimesh.creation.icosphere(subdivisions=1, radius=1.0)
+    ds = Dataset(samples=iter([Sample(id="m1", modality=Modality.MESH, content=mesh)]))
+    step = MeshScreenshots(provider="fake", elevation=[15], azimuth=[0], fov=35, size=16, bg=None)
+    outs = list(step(ds).samples)
+    assert len(outs) == 1
+    assert outs[0].modality == Modality.IMAGE
 
 
 def test_mesh_screenshots_unknown_provider_raises(tmp_path):

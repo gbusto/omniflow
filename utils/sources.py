@@ -92,6 +92,7 @@ def SourceFolder(
     path: str | Path,
     pattern: str = "*",
     recursive: bool = True,
+    representation: str = "object",  # "object" | "path"
 ) -> Dataset:
     """Create a Dataset streaming samples from a local folder.
 
@@ -115,14 +116,24 @@ def SourceFolder(
                     from PIL import Image  # lazy import
                 except Exception as exc:
                     raise RuntimeError("Pillow is required for image SourceFolder") from exc
-                try:
-                    img = Image.open(fp).convert("RGBA") if fp.suffix.lower() in {".png"} else Image.open(fp)
-                    yield Sample(id=fp.stem, modality=target_modality, content=img, metadata={"path": str(fp)})
-                except Exception:
-                    continue
+                if representation == "object":
+                    try:
+                        img = Image.open(fp).convert("RGBA") if fp.suffix.lower() in {".png"} else Image.open(fp)
+                        yield Sample(id=fp.stem, modality=target_modality, content=img, metadata={"path": str(fp)})
+                    except Exception:
+                        continue
+                else:
+                    yield Sample(id=fp.stem, modality=target_modality, content=str(fp), metadata={"path": str(fp)})
             elif target_modality == Modality.MESH:
-                # For mesh pipelines we pass file path; renderers can load it
-                yield Sample(id=fp.stem, modality=target_modality, content=str(fp), metadata={"path": str(fp)})
+                if representation == "object":
+                    try:
+                        import trimesh
+                        mesh = trimesh.load(str(fp), force="mesh")
+                        yield Sample(id=fp.stem, modality=target_modality, content=mesh, metadata={"path": str(fp)})
+                    except Exception:
+                        continue
+                else:
+                    yield Sample(id=fp.stem, modality=target_modality, content=str(fp), metadata={"path": str(fp)})
             else:
                 raise ValueError(f"SourceFolder only supports 2d_image and 3d_mesh for now; got {modality}")
 

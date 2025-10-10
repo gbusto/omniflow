@@ -1,4 +1,5 @@
 from typing import Iterator
+import os
 import trimesh
 from ..types import Sample, Modality
 from ..step import PipelineStep, StepSignature, StepType
@@ -35,9 +36,22 @@ class MeshTransformNormalizeMesh(PipelineStep):
                 )
             
             mesh = sample.content
-            if not isinstance(mesh, trimesh.Trimesh):
+            # Accept file path or Trimesh; load if path-like
+            if isinstance(mesh, (str, os.PathLike)):
+                try:
+                    loaded = trimesh.load(os.fspath(mesh), force="mesh")
+                except Exception as e:
+                    raise PipelineConfigError(
+                        f"Failed to load mesh from path for {self.name}: {mesh}"
+                    ) from e
+                if not isinstance(loaded, trimesh.Trimesh):
+                    raise PipelineConfigError(
+                        f"Loaded object is not Trimesh for {self.name}: {type(loaded)}"
+                    )
+                mesh = loaded
+            elif not isinstance(mesh, trimesh.Trimesh):
                 raise PipelineConfigError(
-                    f"Expected content to be trimesh.Trimesh, got {type(mesh)} for {self.name}"
+                    f"Expected content to be trimesh.Trimesh or path, got {type(mesh)} for {self.name}"
                 )
             
             transformed_mesh = mesh.copy()
