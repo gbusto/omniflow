@@ -83,9 +83,28 @@ Image Labeling
   - Presets: `LabelVisionToTextStableDiffusion`, `LabelVisionToTextSDXL`
   - Requires: `GEMINI_API_KEY` or `OPENAI_API_KEY` environment variable
 
-Writers
-- `ImageWriterFolder` (writer transform): writes 2D images to a folder (filenames default to `{id}.png`)
-- `DestinationLocal` (destination): writes images to local folder with metadata preservation
+Destinations (Training Data Writers)
+
+Omniflow provides flexible output writers for common training formats:
+
+**Core Writers**
+- `DestinationLocal`: Simple image writer to a folder (basic checkpointing)
+- `DestinationJSONL`: Schema-driven JSONL writer with external media files
+- `DestinationFolderLayout`: Strict file/folder layouts (e.g., `image.png` + `prompt.txt`)
+- `DestinationHF`: Export to HuggingFace Datasets format
+
+**Preset Writers** (Pre-configured for common tasks)
+- `DestinationJSONLImageText`: SDXL/Diffusers text→image (JSONL + images)
+- `DestinationFolderPairsSD`: SD/SDXL folder pairs (separate image + prompt folders)
+- `DestinationJSONLImage2Image`: I2I/IP-Adapter (input + target images)
+- `DestinationJSONLChat`: Chat/conversation datasets for LLM tuning
+- `DestinationHFImageText`: HuggingFace image-text export
+
+**Schema Types**
+- `FileRef`, `ImageFileRef`: Define how media files are saved/referenced
+- `ImageTextRow`, `Image2ImageRow`, `ChatRow`: Pydantic schemas for common formats
+
+See "Output Formats" section below for detailed usage examples.
 
 ## Quickstart Examples
 
@@ -161,6 +180,133 @@ export OPENAI_API_KEY="your-api-key-here"
 
 Output: Images saved with captions in `metadata["labels"]["caption"]` for downstream training.
 
+## Output Formats
+
+Omniflow provides flexible output writers to generate training data in the exact format your framework expects.
+
+### JSONL + External Files (SDXL, Diffusers)
+
+For text-to-image training with SDXL or Diffusers:
+
+```python
+from omniflow import DestinationJSONLImageText
+
+writer = DestinationJSONLImageText(
+    out_path="./training/data.jsonl",
+    media_dir="./training"
+)
+pipe.add(writer)
+```
+
+Output structure:
+```
+training/
+  data.jsonl          # {"id": "001", "image_path": "images/001.png", "text": "caption", "meta": {...}}
+  images/
+    001.png
+    002.png
+    ...
+```
+
+### Folder Pairs (SD/SDXL Traditional)
+
+For trainers that expect `image.png` + `prompt.txt` pairs:
+
+```python
+from omniflow import DestinationFolderPairsSD
+
+writer = DestinationFolderPairsSD(
+    root="./sd_training",
+    image_format="png"
+)
+pipe.add(writer)
+```
+
+Output structure:
+```
+sd_training/
+  images/
+    001.png
+    002.png
+  prompts/
+    001.txt  # "caption text"
+    002.txt
+```
+
+### Custom Schema (Advanced)
+
+Define your own schema with Pydantic:
+
+```python
+from pydantic import BaseModel
+from omniflow import DestinationJSONL, ImageFileRef
+
+class MyTrainingRow(BaseModel):
+    sample_id: str
+    img: str
+    prompt: str
+    quality_score: float
+
+writer = DestinationJSONL(
+    out_path="custom.jsonl",
+    media_dir="./data",
+    schema_model=MyTrainingRow,
+    mapping={
+        "sample_id": lambda s: s.id,
+        "img": lambda s: ImageFileRef(path_template="img/{id}.jpg", format="jpg"),
+        "prompt": lambda s: s.metadata["labels"]["caption"],
+        "quality_score": lambda s: s.metadata.get("qc", {}).get("score", 1.0),
+    }
+)
+```
+
+### HuggingFace Datasets
+
+Export directly to HF Datasets format:
+
+```python
+from omniflow import DestinationHFImageText
+
+writer = DestinationHFImageText(
+    dataset_name="username/my-dataset",
+    split="train",
+    push_to_hub=True  # Requires HF_TOKEN
+)
+pipe.add(writer)
+```
+
+### Image-to-Image Training
+
+For IP-Adapter, ControlNet, or I2I models:
+
+```python
+from omniflow import DestinationJSONLImage2Image
+
+writer = DestinationJSONLImage2Image(
+    out_path="i2i.jsonl",
+    media_dir="./i2i_data"
+)
+pipe.add(writer)
+```
+
+Output: JSONL with `input_image_path`, `target_image_path`, and optional `text` fields.
+
+### Chat/Conversation Data
+
+For LLM or multimodal chat tuning:
+
+```python
+from omniflow import DestinationJSONLChat
+
+writer = DestinationJSONLChat(
+    out_path="conversations.jsonl",
+    system_message="You are a helpful assistant."
+)
+pipe.add(writer)
+```
+
+Output: JSONL with `messages` array containing system/user/assistant turns.
+
 ## QC usage pattern
 
 Default: QC steps are read-only and annotate metadata only.
@@ -200,7 +346,7 @@ Default: QC steps are read-only and annotate metadata only.
 - ✅ Multiple image transforms (resize, crop, flip, rotate)
 
 ### Planned
-- Flexible output writers with schema mapping (JSONL, HuggingFace datasets, Parquet)
+- ✅ Flexible output writers with schema mapping (JSONL, HuggingFace datasets, folder layouts)
 - Dataset-level operations (shuffle, split, deduplicate, sample)
 - Camera fit: compute distance from bounds and FOV to avoid cropping
 - Clean steps: drop/correct based on QC flags
